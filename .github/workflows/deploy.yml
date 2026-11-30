@@ -61,6 +61,7 @@ jobs:
           mkdir -p _site
           cp .nojekyll _site/
           cp *.html _site/
+          cp favicon.png _site/
           cp -r css op-core playground _site/
 
       - name: Configure GitHub Pages
