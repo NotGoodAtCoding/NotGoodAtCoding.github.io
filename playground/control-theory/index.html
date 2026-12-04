@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Control Theory: An Interactive Module — NotGoodAtCoding</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="./control-theory.css">
+</head>
+<body>
+  <header>
+    <a class="site-title" href="/">NotGoodAtCoding</a>
+    <nav>
+      <a href="/">home</a>
+      <a href="/op-core/">op-core</a>
+      <a href="/playground/" aria-current="page">playground</a>
+      <a href="/about.html">about</a>
+    </nav>
+  </header>
+
+  <main class="wide ct-main">
+    <div class="ct-prose">
+      <h1>Control Theory: An Interactive Intuition Builder</h1>
+      <div class="meta">
+        <span class="tag">canvas 2d · odes · damping · poles · bang-bang · flight control</span>
+        <a href="/playground/">&larr; back to playground</a>
+      </div>
+      <p>
+        Control theory answers one practical question: <strong>how do we choose inputs
+        <code>u(t)</code> so a dynamical system behaves the way we want, even when the world
+        pushes back?</strong> Each section pairs the core differential equations with a live 2D
+        simulation you can drag, perturb, break, and reset.
+      </p>
+    </div>
+
+    <ul class="ct-toc" aria-label="Module sections">
+      <li><a href="#sec1">1. Systems &amp; Feedback</a></li>
+      <li><a href="#sec2">2a. 2D Hover PID</a></li>
+      <li><a href="#sec2-damping">2b. Damping &amp; Poles</a></li>
+      <li><a href="#sec3">3. Optimal &amp; Bang-Bang</a></li>
+      <li><a href="#sec4">4. Indirect Flight Control</a></li>
+      <li><a href="#summary">5. Summary &amp; Next Steps</a></li>
+    </ul>
+
+    <!-- SECTION 1 -->
+    <section id="sec1" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 1 · Foundations &amp; Differential Models</div>
+        <h2>Modeling Systems, Open-Loop Inputs, and Feedback</h2>
+        <p>
+          Every control problem starts by drawing a boundary around a <strong>plant</strong> and
+          writing a <strong>state-space model</strong>: an input vector <code>u(t)</code>, an
+          internal state <code>x(t)</code> governed by differential equations
+          <code>dx/dt = f(x, u)</code>, and a measured output <code>y(t) = g(x, u)</code>.
+        </p>
+        <div class="formula">
+          General state space: dx/dt = f(x, u),&nbsp;&nbsp;y = g(x, u)<br>
+          Single tank (1st order): dh/dt = u &minus; k&middot;h &minus; d<sub>leak</sub>,&nbsp;&nbsp;time constant &tau; = 1/k<br>
+          Open-loop steady state (dh/dt = 0): h<sub>&infin;</sub> = (u &minus; d<sub>leak</sub>) / k
+        </div>
+        <p>
+          A first-order system relaxes exponentially toward equilibrium with time constant
+          <code>&tau; = 1/k</code> (here <code>k = 0.45 s<sup>&minus;1</sup> &rArr; &tau; &approx; 2.22 s</code>).
+          In <strong>open-loop</strong>, you must invert the plant model to guess
+          <code>u = k&middot;r</code>. Any unmodeled disturbance <code>d<sub>leak</sub></code>
+          shifts the steady state by <code>&minus;d<sub>leak</sub>/k</code> forever.
+        </p>
+        <p>
+          Closing the loop with <strong>direct proportional feedback</strong>
+          <code>u = K(r &minus; h)</code> changes both speed and steady-state error:
+        </p>
+        <div class="formula">
+          Closed loop: dh/dt + (K + k)&middot;h = K&middot;r &minus; d<sub>leak</sub>&nbsp;&nbsp;&rArr;&nbsp;&nbsp;&tau;<sub>cl</sub> = 1 / (K + k)<br>
+          Steady-state error: e<sub>&infin;</sub> = r &minus; h<sub>&infin;</sub> = (k&middot;r + d<sub>leak</sub>) / (K + k)
+        </div>
+        <p>
+          Notice two mathematical insights right away: (1) feedback speeds up the system by
+          factor <code>(K + k)/k</code>, and (2) proportional-only feedback <em>never</em> reaches
+          zero error whenever <code>k &gt; 0</code> or <code>d<sub>leak</sub> &gt; 0</code>,
+          because a nonzero output requires nonzero inflow <code>u = K&middot;e</code>.
+        </p>
+        <p>
+          In <strong>indirect feedback</strong>, the actuator fills an upper tank
+          <code>h<sub>1</sub></code> that drains into the measured lower tank
+          <code>h<sub>2</sub></code>. Eliminating <code>h<sub>1</sub></code> produces a
+          <strong>second-order</strong> closed-loop ODE whose effective damping shrinks as gain
+          <code>K</code> grows:
+        </p>
+        <div class="formula">
+          d&sup2;h<sub>2</sub>/dt&sup2; + (a + k)&middot;dh<sub>2</sub>/dt + a(k + K)&middot;h<sub>2</sub> = a&middot;K&middot;r &minus; a&middot;d<sub>leak</sub><br>
+          &omega;<sub>n</sub> = &radic;(a(k + K)),&nbsp;&nbsp;&zeta; = (a + k) / (2&radic;(a(k + K))) &prop; 1/&radic;K
+        </div>
+        <p>
+          Because <code>&zeta;</code> drops as <code>1/&radic;K</code>, high gain in a lagged or
+          indirect system inevitably turns smooth convergence into ringing oscillation.
+        </p>
+      </div>
+
+      <div id="sim-sec1" class="sim-card"></div>
+    </section>
+
+    <!-- SECTION 2A -->
+    <section id="sec2" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 2a · Classical Feedback</div>
+        <h2>2D Hover Thruster: Proportional, Integral &amp; Derivative (PID)</h2>
+        <p>
+          Unlike the single tank, a hovering pod obeys Newton's second law: thrust accelerates
+          velocity, which integrates into position. That makes the open-loop plant a
+          <strong>double integrator</strong> with linear air drag and a constant downward gravity
+          bias <code>g = 9.81 m/s&sup2;</code>:
+        </p>
+        <div class="formula">
+          e(t) = y<sub>target</sub> &minus; y(t)<br>
+          u(t) = clamp(K<sub>p</sub>&middot;e + K<sub>i</sub>&int;e dt &minus; K<sub>d</sub>&middot;v<sub>y</sub>,&nbsp;&nbsp;0,&nbsp;&nbsp;u<sub>max</sub>)<br>
+          a<sub>y</sub> = d&sup2;y/dt&sup2; = u &minus; g &minus; payload &minus; c<sub>drag</sub>&middot;v<sub>y</sub> + gust
+        </div>
+        <p>
+          Each term addresses a distinct piece of the differential equation: <strong>P</strong> acts
+          like a virtual spring pulling toward <code>y<sub>target</sub></code>, <strong>D</strong>
+          acts like a virtual shock absorber (<code>&minus;K<sub>d</sub>&middot;v<sub>y</sub></code>)
+          dissipating kinetic energy, and <strong>I</strong> learns the unknown constant bias
+          <code>g + payload</code> so steady-state error vanishes. Differentiating the measured
+          velocity (<code>&minus;K<sub>d</sub>&middot;v<sub>y</sub></code>) instead of
+          <code>de/dt</code> prevents a violent thrust spike ("derivative kick") when you drag the
+          target line.
+        </p>
+      </div>
+
+      <div id="sim-sec2" class="sim-card"></div>
+
+      <!-- SECTION 2B: DAMPING THEORY & LAB -->
+      <div id="sec2-damping" class="ct-prose">
+        <h3 class="ct-subhead">2b. Damping Regimes: Underdamped, Critically Damped &amp; Overdamped</h3>
+        <p>
+          Setting <code>K<sub>i</sub> = 0</code> (a PD controller) inside the hover pod's linear
+          operating region turns the closed-loop physics into the canonical <strong>second-order
+          linear ODE</strong> shared across springs, RLC circuits, suspension struts, and robot
+          joints:
+        </p>
+        <div class="formula">
+          d&sup2;y/dt&sup2; + (K<sub>d</sub> + c<sub>drag</sub>)&middot;dy/dt + K<sub>p</sub>&middot;y = K<sub>p</sub>&middot;y<sub>target</sub> &minus; (g + payload)<br>
+          Canonical form: d&sup2;y/dt&sup2; + 2&zeta;&omega;<sub>n</sub>&middot;dy/dt + &omega;<sub>n</sub>&sup2;&middot;y = &omega;<sub>n</sub>&sup2;&middot;y<sub>eq</sub><br>
+          Natural frequency: &omega;<sub>n</sub> = &radic;K<sub>p</sub>,&nbsp;&nbsp;Damping ratio: &zeta; = (K<sub>d</sub> + c<sub>drag</sub>) / (2&radic;K<sub>p</sub>)
+        </div>
+        <p>
+          Here <code>&omega;<sub>n</sub></code> sets the <em>speed scale</em> (how stiff the virtual
+          spring is), while the dimensionless <strong>damping ratio <code>&zeta;</code></strong>
+          controls the <em>shape</em> of the motion. Substituting the trial solution
+          <code>y(t) &sim; e<sup>st</sup></code> yields the characteristic polynomial and its
+          <strong>poles</strong> in the complex s-plane:
+        </p>
+        <div class="formula">
+          s&sup2; + 2&zeta;&omega;<sub>n</sub>&middot;s + &omega;<sub>n</sub>&sup2; = 0&nbsp;&nbsp;&rArr;&nbsp;&nbsp;s<sub>1,2</sub> = &minus;&zeta;&omega;<sub>n</sub> &plusmn; &omega;<sub>n</sub>&radic;(&zeta;&sup2; &minus; 1)
+        </div>
+        <p>
+          Depending on whether the discriminant <code>&zeta;&sup2; &minus; 1</code> is negative,
+          zero, or positive, the system exhibits four fundamentally different behaviors:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Regime</th>
+                <th>Damping Ratio</th>
+                <th>Poles <code>s<sub>1,2</sub></code></th>
+                <th>Step Response &amp; Overshoot</th>
+                <th>Physical Intuition</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Undamped</strong></td>
+                <td><code>&zeta; = 0</code></td>
+                <td>Pure imaginary <code>&plusmn;j&omega;<sub>n</sub></code></td>
+                <td><code>1 &minus; cos(&omega;<sub>n</sub>t)</code><br>(<code>100%</code> overshoot, never settles)</td>
+                <td>Zero friction: potential energy and kinetic energy trade forever.</td>
+              </tr>
+              <tr>
+                <td><strong>Underdamped</strong></td>
+                <td><code>0 &lt; &zeta; &lt; 1</code></td>
+                <td>Complex conjugates <code>&minus;&zeta;&omega;<sub>n</sub> &plusmn; j&omega;<sub>d</sub></code>,<br><code>&omega;<sub>d</sub> = &omega;<sub>n</sub>&radic;(1&minus;&zeta;&sup2;)</code></td>
+                <td>Decaying sinusoid;<br><code>M<sub>p</sub> = exp(&minus;&pi;&zeta;/&radic;(1&minus;&zeta;&sup2;))</code></td>
+                <td>Fast rise, overshoots target and rings down. <code>&zeta; &approx; 0.71</code> gives minimal 2% settling time.</td>
+              </tr>
+              <tr>
+                <td><strong>Critically Damped</strong></td>
+                <td><code>&zeta; = 1</code></td>
+                <td>Repeated real pole <code>s<sub>1</sub> = s<sub>2</sub> = &minus;&omega;<sub>n</sub></code></td>
+                <td><code>1 &minus; (1 + &omega;<sub>n</sub>t)e<sup>&minus;&omega;<sub>n</sub>t</sup></code><br>(<code>0%</code> overshoot)</td>
+                <td>Exact boundary: <strong>fastest possible arrival without overshooting</strong>.</td>
+              </tr>
+              <tr>
+                <td><strong>Overdamped</strong></td>
+                <td><code>&zeta; &gt; 1</code></td>
+                <td>Two distinct real poles<br><code>&minus;&omega;<sub>n</sub>(&zeta; &plusmn; &radic;(&zeta;&sup2;&minus;1))</code></td>
+                <td>Sum of two decaying exponentials<br>(<code>0%</code> overshoot, slower)</td>
+                <td>Excessive virtual friction; the slow pole near <code>0</code> creates a sluggish tail.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="sim-sec2b" class="sim-card"></div>
+
+      <div class="ct-prose">
+        <h3 class="ct-subhead">Adding Integral (<code>I</code>) Action &amp; Routh-Hurwitz Stability</h3>
+        <p>
+          Why not leave <code>K<sub>i</sub> = 0</code>? Because a PD hover pod has equilibrium
+          <code>y<sub>eq</sub> = y<sub>target</sub> &minus; (g + payload)/K<sub>p</sub></code>: it
+          always droops below the target to generate steady thrust. Adding integral action
+          eliminates steady-state error, but raises the closed-loop system from 2nd order to
+          <strong>3rd order</strong>:
+        </p>
+        <div class="formula">
+          y&#x20DB; + (K<sub>d</sub> + c<sub>drag</sub>)&middot;&yuml; + K<sub>p</sub>&middot;&#x1E8F; + K<sub>i</sub>&middot;y = K<sub>i</sub>&middot;y<sub>target</sub><br>
+          Routh-Hurwitz stability condition: K<sub>i</sub> &lt; K<sub>p</sub>&middot;(K<sub>d</sub> + c<sub>drag</sub>)
+        </div>
+        <p>
+          By the <strong>Routh-Hurwitz criterion</strong>, all three poles stay in the stable left
+          half-plane if and only if <code>K<sub>i</sub> &lt; K<sub>p</sub>(K<sub>d</sub> + c<sub>drag</sub>)</code>.
+          Push <code>K<sub>i</sub></code> past that boundary (or starve <code>K<sub>d</sub></code>)
+          and a pair of poles crosses into the right half-plane (<code>Re(s) &gt; 0</code>), turning
+          the hover pod into a growing oscillation!
+        </p>
+      </div>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="sec3" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 3 · Optimal Control &amp; Pontryagin's Principle</div>
+        <h2>Modeling for Optimal Solutions &amp; Bang-Bang Control</h2>
+        <p>
+          Feedback stabilizes a system around a target, but <strong>optimal control</strong> uses
+          the plant model to compute the <em>fastest or lowest-cost trajectory</em> under hard
+          actuator limits <code>u &isin; [&minus;a<sub>brake</sub>, +a<sub>accel</sub>]</code>.
+          For a 1D car with state <code>(x, v)</code>:
+        </p>
+        <div class="formula">
+          State model: dx/dt = v,&nbsp;&nbsp;dv/dt = u,&nbsp;&nbsp;&minus;a<sub>brake</sub> &le; u &le; +a<sub>accel</sub><br>
+          Minimum-time objective: minimize J = &int;<sub>0</sub><sup>T</sup> 1 dt = T
+        </div>
+        <p>
+          Introducing costates <code>(p<sub>1</sub>, p<sub>2</sub>)</code>,
+          <strong>Pontryagin's Minimum Principle</strong> forms the Hamiltonian
+          <code>H = 1 + p<sub>1</sub>v + p<sub>2</sub>u</code>. Because <code>u</code> enters
+          <em>linearly</em>, minimizing <code>H</code> forces <code>u*(t)</code> to saturate at one
+          extreme whenever <code>p<sub>2</sub>(t) &ne; 0</code>:
+        </p>
+        <div class="formula">
+          dp<sub>1</sub>/dt = &minus;&part;H/&part;x = 0 &rArr; p<sub>1</sub> = const,&nbsp;&nbsp;dp<sub>2</sub>/dt = &minus;&part;H/&part;v = &minus;p<sub>1</sub> &rArr; p<sub>2</sub>(t) = p<sub>2</sub>(0) &minus; p<sub>1</sub>t<br>
+          Optimal input: u*(t) = &minus;a<sub>brake</sub> if p<sub>2</sub>(t) &gt; 0, else +a<sub>accel</sub>&nbsp;&nbsp;(&le; 1 switch!)
+        </div>
+        <p>
+          Since <code>p<sub>2</sub>(t)</code> is a straight line in time, it crosses zero at most
+          once! That single mathematical fact determines the entire optimal policy:
+        </p>
+        <div class="formula">
+          Goal 1 (any arrival v): u*(t) = +a<sub>accel</sub> everywhere &rArr; T<sub>pass</sub>* = &radic;(2D / a<sub>accel</sub>)<br>
+          Goal 2 (stop with v = 0): d<sub>stop</sub>(v) = v&sup2; / (2a<sub>brake</sub>),&nbsp;&nbsp;x<sub>switch</sub> = x<sub>0</sub> + D&middot;a<sub>brake</sub> / (a<sub>accel</sub> + a<sub>brake</sub>)<br>
+          Optimal stop time: T<sub>stop</sub>* = &radic;(2D(a<sub>accel</sub> + a<sub>brake</sub>) / (a<sub>accel</sub>&middot;a<sub>brake</sub>))&nbsp;&nbsp;(= &radic;2&middot;T<sub>pass</sub>* when a<sub>accel</sub> = a<sub>brake</sub>)
+        </div>
+        <p>
+          In the <strong>phase plane</strong> <code>(x, v)</code> below, constant-acceleration arcs
+          are parabolas <code>v&sup2; = 2a&Delta;x</code>. The bang-bang controller accelerates at
+          <code>+a<sub>accel</sub></code> until the trajectory intersects the unique braking parabola
+          ending at <code>(x*, 0)</code>, then flips instantaneously to <code>&minus;a<sub>brake</sub></code>.
+        </p>
+      </div>
+
+      <div id="sim-sec3" class="sim-card"></div>
+    </section>
+
+    <!-- SECTION 4 -->
+    <section id="sec4" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 4 · Coupled Dynamics &amp; Indirect Actuation</div>
+        <h2>2D Aircraft: Indirect Altitude Control via Flaps &amp; Throttle</h2>
+        <p>
+          Real vehicles rarely give you an actuator aligned with the output you care about. Our 2D
+          aircraft has four coupled state variables — altitude <code>y</code>, velocity
+          <code>(v<sub>x</sub>, v<sub>y</sub>)</code>, pitch angle <code>&theta;</code>, and pitch
+          rate <code>&omega;</code> — driven by only two controls: forward throttle
+          <code>u<sub>T</sub> &isin; [0, 1]</code> and tail flaps <code>u<sub>f</sub> &isin; [&minus;1, 1]</code>:
+        </p>
+        <div class="formula">
+          v = &radic;(v<sub>x</sub>&sup2; + v<sub>y</sub>&sup2;),&nbsp;&nbsp;&gamma; = atan2(v<sub>y</sub>, v<sub>x</sub>),&nbsp;&nbsp;angle of attack &alpha; = &theta; &minus; &gamma;<br>
+          L = k<sub>L</sub>v&sup2;C<sub>L</sub>(&alpha;),&nbsp;&nbsp;D = k<sub>L</sub>v&sup2;(C<sub>D0</sub> + k<sub>ind</sub>C<sub>L</sub>(&alpha;)&sup2;)&nbsp;&nbsp;(stall when |&alpha;| &gt; 18&deg;)
+        </div>
+        <p>
+          Why does pulling back on the flaps alone fail? Consider the aircraft's total specific
+          mechanical energy <code>E = g&middot;y + &frac12;v&sup2;</code>:
+        </p>
+        <div class="formula">
+          dE/dt = g&middot;v<sub>y</sub> + v&middot;(dv/dt) = (T&middot;cos&alpha; &minus; D)&middot;v
+        </div>
+        <p>
+          With fixed cruise throttle, <code>T&middot;cos&alpha; &minus; D</code> cannot supply extra
+          climb power; gaining potential energy <code>g&middot;y</code> must drain kinetic energy
+          <code>&frac12;v&sup2;</code>. Because aerodynamic lift scales with <code>v&sup2;</code>,
+          bleeding speed forces higher <code>&alpha;</code>, raising induced drag <code>&prop; C<sub>L</sub>&sup2;</code>
+          until the wing stalls or enters phugoid oscillation!
+        </p>
+        <p>
+          A <strong>cascaded controller</strong> resolves this using <strong>time-scale
+          separation</strong> (fast inner pitch loop inside a slower outer altitude loop) paired
+          with a coupled throttle loop that injects climb energy <code>0.055&middot;v<sub>y,cmd</sub></code>
+          while clamping commanded pitch inside the safe <code>&alpha;</code> envelope.
+        </p>
+      </div>
+
+      <div id="sim-sec4" class="sim-card"></div>
+    </section>
+
+    <!-- SUMMARY -->
+    <section id="summary" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 5 · Takeaways</div>
+        <h2>Comparing the Four Control Ideas</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Architecture</th>
+                <th>Mathematical Essence</th>
+                <th>Strengths</th>
+                <th>Key Limitation</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Open-Loop</strong></td>
+                <td>Invert steady-state model <code>f(x, u) = 0</code></td>
+                <td>Simple, zero sensor noise, cannot destabilize via feedback lag</td>
+                <td>Blind to disturbances <code>d</code> or parameter drift</td>
+              </tr>
+              <tr>
+                <td><strong>PID Feedback</strong></td>
+                <td>Place poles via <code>(&omega;<sub>n</sub>, &zeta;)</code> + integral bias removal</td>
+                <td>Tune response shape (under / critical / over); zero steady-state error</td>
+                <td>3rd-order Routh instability if <code>K<sub>i</sub></code> is too large; ignores input bounds</td>
+              </tr>
+              <tr>
+                <td><strong>Bang-Bang / Optimal</strong></td>
+                <td>Minimize Hamiltonian <code>H</code> under hard bounds <code>u &isin; [u<sub>min</sub>, u<sub>max</sub>]</code></td>
+                <td>Achieves exact minimum time <code>T*</code></td>
+                <td>Model-sensitive; switching surface can chatter without a deadband</td>
+              </tr>
+              <tr>
+                <td><strong>Cascaded / Coupled</strong></td>
+                <td>Inner/outer time-scale separation + energy feedforward</td>
+                <td>Handles indirect actuation, nonlinear lift/drag &amp; safety envelopes</td>
+                <td>Requires coupling model &amp; careful inner/outer bandwidth tuning</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ct-callout">
+          <p>
+            <strong>Where to go next:</strong> Modern control generalizes pole placement and
+            Hamiltonian optimization into <strong>Linear Quadratic Regulators (LQR)</strong>
+            (solving the Riccati equation for multi-input optimal gains), <strong>Kalman
+            filters</strong> (fusing noisy sensors with the state model), and <strong>Model
+            Predictive Control (MPC)</strong> (re-solving constrained optimal trajectories over a
+            rolling horizon).
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="/playground/">&larr; back to playground</a>
+    &middot;
+    <a href="/">home</a>
+  </footer>
+
+  <script type="module">
+    import { initSection1 } from './sec1-intro.js';
+    import { initSection2 } from './sec2-pid.js';
+    import { initSection2b } from './sec2b-damping.js';
+    import { initSection3 } from './sec3-optimal.js';
+    import { initSection4 } from './sec4-aircraft.js';
+
+    initSection1(document.getElementById('sim-sec1'));
+    initSection2(document.getElementById('sim-sec2'));
+    initSection2b(document.getElementById('sim-sec2b'));
+    initSection3(document.getElementById('sim-sec3'));
+    initSection4(document.getElementById('sim-sec4'));
+  </script>
+</body>
+</html>
