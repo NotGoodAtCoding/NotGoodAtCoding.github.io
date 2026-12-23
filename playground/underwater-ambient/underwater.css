@@ -1,0 +1,449 @@
+/* PS2 Underwater Ambient World — Full-Viewport Marine Observatory HUD */
+
+:root {
+  --hud-bg: rgba(7, 13, 22, 0.70);
+  --hud-border: rgba(148, 210, 228, 0.22);
+  --hud-text: #e6f4f8;
+  --hud-muted: #8eb2c2;
+  --hud-accent: #38d9c0;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #030711;
+  color: var(--hud-text);
+  font-family: var(--sans);
+  user-select: none;
+}
+
+#ocean-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  image-rendering: pixelated;
+  cursor: grab;
+  touch-action: none;
+}
+
+#ocean-canvas:active {
+  cursor: grabbing;
+}
+
+.hud-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0.9rem 1.05rem;
+  gap: 0.75rem;
+  transition: opacity 0.22s ease;
+}
+
+.hud-layer.hud-hidden .hud-collapsible {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.hud-panel {
+  pointer-events: auto;
+  background: var(--hud-bg);
+  border: 1px solid var(--hud-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 6px;
+  padding: 0.65rem 0.85rem;
+  transition: opacity 0.22s ease;
+}
+
+.hud-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hud-muted);
+  margin-bottom: 0.35rem;
+}
+
+.hud-brand-row a {
+  color: var(--hud-text);
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+.hud-brand-row a:hover {
+  color: var(--hud-accent);
+  opacity: 1;
+}
+
+.biome-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+}
+
+.biome-name {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--hud-accent);
+}
+
+.depth-readout {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--hud-text);
+  opacity: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-hint {
+  margin: 0.22rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--hud-muted);
+}
+
+/* Right Fauna & Biome Telemetry Panel */
+.fauna-panel {
+  width: 268px;
+  max-width: calc(100vw - 2rem);
+}
+
+.panel-kicker {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--hud-muted);
+  margin-bottom: 0.45rem;
+}
+
+.biome-mix-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.3rem;
+  margin-bottom: 0.65rem;
+}
+
+.biome-mix-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--hud-muted);
+}
+
+.biome-mix-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.biome-mix-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  transition: width 0.12s linear;
+}
+
+.fauna-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+  min-height: 82px;
+}
+
+.fauna-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+
+.fauna-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  gap: 0.4rem;
+}
+
+.fauna-name {
+  color: var(--hud-text);
+  font-weight: 600;
+}
+
+.fauna-motif {
+  color: var(--hud-muted);
+  font-size: 0.66rem;
+  margin-left: auto;
+}
+
+.fauna-pct {
+  color: var(--hud-text);
+  font-variant-numeric: tabular-nums;
+  min-width: 2.3rem;
+  text-align: right;
+}
+
+.fauna-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+
+.fauna-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.12s linear;
+}
+
+.fauna-empty {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--hud-muted);
+  padding: 0.4rem 0;
+}
+
+/* Bottom Transport Dock */
+.hud-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.dock-panel {
+  flex: 1;
+  max-width: 920px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.scrubber-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.scrubber-track {
+  position: relative;
+  flex: 1;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  cursor: pointer;
+  background: linear-gradient(
+    90deg,
+    rgba(56, 217, 192, 0.45) 0%,
+    rgba(56, 217, 192, 0.45) 25%,
+    rgba(52, 211, 153, 0.45) 25%,
+    rgba(52, 211, 153, 0.45) 50%,
+    rgba(59, 130, 246, 0.45) 50%,
+    rgba(59, 130, 246, 0.45) 75%,
+    rgba(129, 140, 248, 0.45) 75%,
+    rgba(129, 140, 248, 0.45) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.scrubber-thumb {
+  position: absolute;
+  top: -1px;
+  width: 6px;
+  height: 12px;
+  border-radius: 3px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.85);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.dock-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.65rem;
+}
+
+.btn-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.hud-btn {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  color: var(--hud-text);
+  background: rgba(18, 30, 46, 0.78);
+  border: 1px solid rgba(148, 210, 228, 0.24);
+  border-radius: 4px;
+  padding: 0.3rem 0.58rem;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+
+.hud-btn:hover {
+  border-color: var(--hud-accent);
+  color: #ffffff;
+}
+
+.hud-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--hud-accent) 28%, rgba(12, 22, 36, 0.9));
+  border-color: var(--hud-accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.audio-spec-canvas {
+  display: block;
+  width: 100%;
+  height: 30px;
+  margin-bottom: 0.55rem;
+  border-radius: 3px;
+  background: rgba(3, 8, 15, 0.55);
+  border: 1px solid rgba(148, 210, 228, 0.14);
+}
+
+.fauna-row.is-pulsing .fauna-name {
+  color: #ffffff;
+  text-shadow: 0 0 8px var(--hud-accent);
+}
+
+.fauna-row.is-pulsing .fauna-bar-fill {
+  filter: brightness(1.35);
+}
+
+.audio-start-banner {
+  pointer-events: auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: color-mix(in srgb, var(--hud-accent) 24%, rgba(7, 13, 22, 0.86));
+  border: 1px solid var(--hud-accent);
+  border-radius: 999px;
+  padding: 0.45rem 1.05rem;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+  transition: transform 0.14s ease, background 0.14s ease, opacity 0.2s ease;
+}
+
+.audio-start-banner:hover {
+  transform: translateY(-1px);
+  background: color-mix(in srgb, var(--hud-accent) 36%, rgba(7, 13, 22, 0.92));
+}
+
+.audio-start-banner[hidden] {
+  display: none;
+}
+
+.audio-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hud-accent);
+  box-shadow: 0 0 8px var(--hud-accent);
+}
+
+.hud-btn.audio-primary {
+  border-color: var(--hud-accent);
+  background: color-mix(in srgb, var(--hud-accent) 22%, rgba(12, 22, 36, 0.88));
+}
+
+.vol-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--hud-muted);
+  padding: 0 0.2rem;
+}
+
+.vol-control input[type="range"] {
+  width: 68px;
+  margin: 0;
+  accent-color: var(--hud-accent);
+  cursor: pointer;
+}
+
+.hud-toggle-btn {
+  pointer-events: auto;
+  position: fixed;
+  bottom: 0.9rem;
+  right: 1.05rem;
+  z-index: 10;
+}
+
+.webgl-error {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+  text-align: center;
+  font-family: var(--mono);
+  background: #050a14;
+  color: #fca5a5;
+}
+
+.webgl-error[hidden] {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .fauna-panel {
+    display: none;
+  }
+
+  .hud-layer {
+    padding: 0.6rem;
+  }
+
+  .dock-controls {
+    justify-content: center;
+  }
+}
