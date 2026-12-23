@@ -7,6 +7,7 @@
 
 import { VERTEX_STRIDE_FLOATS, buildGodRayMesh } from './geometry.js';
 import { clamp, createRng } from './math3d.js';
+import { createPS2TextureAtlas } from './textures.js';
 
 const BACKDROP_VS = `#version 300 es
 precision highp float;
@@ -53,6 +54,8 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aColor;
 layout(location = 3) in float aEmissive;
 layout(location = 4) in float aAnim;
+layout(location = 5) in vec2 aUv;
+layout(location = 6) in float aTile;
 
 uniform mat4 uViewProj;
 uniform mat4 uModel;
@@ -68,12 +71,14 @@ out vec3 vNormal;
 out vec3 vColor;
 out float vEmissive;
 out float vDepth;
+out vec2 vUv;
+flat out float vTile;
 
 void main() {
   vec3 p = aPos;
 
   if (uAnimMode == 1) {
-    // Lateral swim wave (fish, eels, sharks, baitball)
+    // Lateral swim wave (fish, eels, sharks, baitball, lanternfish)
     float wave = sin(uTime * uAnimFreq + uAnimPhase - p.z * 1.45);
     p.x += wave * uAnimAmp * aAnim;
   } else if (uAnimMode == 2) {
@@ -81,19 +86,20 @@ void main() {
     float wave = sin(uTime * uAnimFreq + uAnimPhase - abs(p.x) * 1.15 - p.z * 0.35);
     p.y += wave * uAnimAmp * aAnim;
   } else if (uAnimMode == 3) {
-    // Vertical whale fluke sweep
-    float wave = sin(uTime * uAnimFreq + uAnimPhase - p.z * 0.42);
+    // Vertical whale / dolphin tail sweep
+    float wave = sin(uTime * uAnimFreq + uAnimPhase - p.z * 0.52);
     p.y += wave * uAnimAmp * aAnim;
   } else if (uAnimMode == 4) {
-    // Bioluminescent jellyfish / squid pulse + trailing tentacle drift
-    float pulse = sin(uTime * uAnimFreq + uAnimPhase - p.y * 1.35);
+    // Bioluminescent jellyfish / octopus / nautilus pulse + waving tentacles
+    float pulse = sin(uTime * uAnimFreq + uAnimPhase - p.y * 1.35 + length(p.xz) * 0.8);
     p.xz *= 1.0 + pulse * uAnimAmp * aAnim;
-    p.x += sin(uTime * 1.2 + uAnimPhase + p.y * 1.1) * 0.22 * aAnim * aAnim;
+    p.y += cos(uTime * uAnimFreq * 0.85 + uAnimPhase + p.x * 1.3 + p.z * 1.3) * 0.16 * aAnim;
+    p.x += sin(uTime * 1.3 + uAnimPhase + p.y * 1.1) * 0.22 * aAnim * aAnim;
   } else if (uAnimMode == 5) {
-    // Kelp & deep-sea flora underwater current sway
+    // Kelp, sea fans, anemones, seagrass underwater current sway
     float worldSeed = uModel[3].x * 0.17 + uModel[3].z * 0.13;
-    p.x += sin(uTime * 1.15 + worldSeed + p.y * 0.28) * 0.85 * aAnim;
-    p.z += cos(uTime * 0.92 + worldSeed * 1.3 + p.y * 0.24) * 0.65 * aAnim;
+    p.x += sin(uTime * 1.25 + worldSeed + p.y * 0.30) * 0.78 * aAnim;
+    p.z += cos(uTime * 0.96 + worldSeed * 1.3 + p.y * 0.26) * 0.62 * aAnim;
   }
 
   vec4 world = uModel * vec4(p, 1.0);
@@ -101,6 +107,8 @@ void main() {
   vNormal = normalize(mat3(uModel) * aNormal);
   vColor = aColor;
   vEmissive = aEmissive;
+  vUv = aUv;
+  vTile = aTile;
 
   vec4 clip = uViewProj * world;
   vDepth = clip.w;
@@ -124,7 +132,10 @@ in vec3 vNormal;
 in vec3 vColor;
 in float vEmissive;
 in float vDepth;
+in vec2 vUv;
+flat in float vTile;
 
+uniform sampler2D uAtlas;
 uniform vec3 uCamPos;
 uniform vec3 uLightDir;
 uniform vec3 uSunColor;
@@ -144,7 +155,7 @@ float caustics(vec2 xz, float t) {
   float w1 = sin(p1.x + sin(p1.y * 1.3)) * cos(p1.y + cos(p1.x * 1.1));
   float w2 = sin(p2.x * 1.2 - cos(p2.y)) * cos(p2.y * 1.1 + sin(p2.x));
   float c = abs(w1 + w2) * 0.5;
-  return pow(clamp(1.0 - c, 0.0, 1.0), 3.6);
+  return pow(clamp(1.0 - c, 0.0, 1.0), 3.4);
 }
 
 void main() {
@@ -152,32 +163,38 @@ void main() {
   vec3 L = normalize(uLightDir);
   vec3 V = normalize(uCamPos - vWorldPos);
 
+  // Sample tiled 4x4 PS2 pixel texture atlas with safe inner margin (zero bleed)
+  float tid = floor(vTile + 0.5);
+  vec2 tileOrig = vec2(mod(tid, 4.0), floor(tid / 4.0)) * 0.25;
+  vec2 localUv = fract(vUv) * 0.242 + 0.004;
+  vec3 texCol = texture(uAtlas, tileOrig + localUv).rgb;
+
   float ndl = max(dot(N, L), 0.0);
   // Soft PS2 Gouraud wrap lighting
-  float wrap = clamp((dot(N, L) + 0.38) / 1.38, 0.0, 1.0);
+  float wrap = clamp((dot(N, L) + 0.40) / 1.40, 0.0, 1.0);
   float hemi = N.y * 0.5 + 0.5;
 
-  vec3 baseCol = vColor * uColorTint;
-  vec3 lit = baseCol * (uAmbientColor * (0.52 + 0.48 * hemi) + uSunColor * (0.28 * ndl + 0.72 * wrap));
+  vec3 baseCol = vColor * uColorTint * texCol;
+  vec3 lit = baseCol * (uAmbientColor * (0.54 + 0.46 * hemi) + uSunColor * (0.28 * ndl + 0.72 * wrap));
 
   // Projected underwater caustics on upward-facing facets
   float upMask = smoothstep(0.05, 0.75, N.y);
   float depthFade = smoothstep(-44.0, -5.0, vWorldPos.y);
   float caust = caustics(vWorldPos.xz, uTime) * uCausticStrength * upMask * depthFade;
-  lit += uSunColor * caust * 0.52;
+  lit += uSunColor * caust * 0.55;
 
   // Subtle aquatic fresnel rim highlight
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * 0.22;
-  lit += mix(uFogColor, uSunColor, 0.45) * rim * (0.35 + 0.65 * depthFade);
+  float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * 0.24;
+  lit += mix(uFogColor, uSunColor, 0.48) * rim * (0.35 + 0.65 * depthFade);
 
   // Bioluminescent emissive bypasses deep-sea darkness
-  vec3 glow = baseCol * (1.25 + 0.22 * sin(uTime * 2.8 + vWorldPos.x * 0.2)) * vEmissive;
+  vec3 glow = baseCol * (1.32 + 0.22 * sin(uTime * 2.8 + vWorldPos.x * 0.2)) * vEmissive;
   vec3 finalCol = mix(lit, glow, clamp(vEmissive, 0.0, 1.0));
 
   // Exponential underwater distance fog (emissive glow cuts through deeper fog!)
   float dist = max(0.0, vDepth);
   float fogAmt = 1.0 - exp(-pow(dist * uFogDensity, 1.45));
-  fogAmt = clamp(fogAmt * (1.0 - vEmissive * 0.48), 0.0, 0.99);
+  fogAmt = clamp(fogAmt * (1.0 - vEmissive * 0.52), 0.0, 0.99);
 
   finalCol = mix(finalCol, uFogColor, fogAmt);
   fragColor = vec4(finalCol, 1.0);
@@ -387,6 +404,7 @@ export class PS2UnderwaterRenderer {
     this.internalH = 270;
 
     this._initPrograms();
+    this.atlasTex = createPS2TextureAtlas(gl);
     this._initParticles();
     this._initGodRayMesh();
     this.resize();
@@ -416,6 +434,7 @@ export class PS2UnderwaterRenderer {
       uAnimFreq: gl.getUniformLocation(this.sceneProg, 'uAnimFreq'),
       uAnimAmp: gl.getUniformLocation(this.sceneProg, 'uAnimAmp'),
       uVertexSnap: gl.getUniformLocation(this.sceneProg, 'uVertexSnap'),
+      uAtlas: gl.getUniformLocation(this.sceneProg, 'uAtlas'),
       uCamPos: gl.getUniformLocation(this.sceneProg, 'uCamPos'),
       uLightDir: gl.getUniformLocation(this.sceneProg, 'uLightDir'),
       uSunColor: gl.getUniformLocation(this.sceneProg, 'uSunColor'),
@@ -461,7 +480,7 @@ export class PS2UnderwaterRenderer {
 
   _initParticles() {
     const gl = this.gl;
-    const count = 680;
+    const count = 900;
     const rng = createRng(9091);
     const data = new Float32Array(count * 3);
     for (let i = 0; i < count * 3; i++) data[i] = rng();
@@ -512,6 +531,10 @@ export class PS2UnderwaterRenderer {
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 36);
     gl.enableVertexAttribArray(4);
     gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 40);
+    gl.enableVertexAttribArray(5);
+    gl.vertexAttribPointer(5, 2, gl.FLOAT, false, stride, 44);
+    gl.enableVertexAttribArray(6);
+    gl.vertexAttribPointer(6, 1, gl.FLOAT, false, stride, 52);
 
     gl.bindVertexArray(null);
     return { vao, vbo, count: meshData.vertexCount };
@@ -602,6 +625,9 @@ export class PS2UnderwaterRenderer {
     gl.cullFace(gl.BACK);
 
     gl.useProgram(this.sceneProg);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
+    gl.uniform1i(this.sceneLocs.uAtlas, 0);
     gl.uniformMatrix4fv(this.sceneLocs.uViewProj, false, viewProj);
     gl.uniform1f(this.sceneLocs.uTime, time);
     gl.uniform3fv(this.sceneLocs.uCamPos, camPos);

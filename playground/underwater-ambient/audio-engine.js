@@ -23,10 +23,11 @@ function midiToHz(midi) {
 }
 
 // Shared diatonic scale (D major / B minor / E dorian) across octaves
-const SCALE_BRIGHT = [74, 76, 78, 81, 83, 85, 86, 88]; // D5 E5 F#5 A5 B5 C#6 D6 E6
-const SCALE_DARK   = [66, 69, 71, 73, 74, 76, 78, 81]; // F#4 A4 B4 C#5 D5 E5 F#5 A5
-const SCALE_ACID   = [47, 50, 52, 54, 57, 59, 61, 62]; // B2 D3 E3 F#3 A3 B3 C#4 D4
-const SCALE_BELL   = [78, 81, 83, 85, 86, 88, 90, 93]; // F#5 A5 B5 C#6 D6 E6 F#6 A6
+const SCALE_BRIGHT  = [74, 76, 78, 81, 83, 85, 86, 88]; // D5 E5 F#5 A5 B5 C#6 D6 E6
+const SCALE_TWINKLE = [86, 88, 90, 93, 95, 97, 98, 100]; // D6 E6 F#6 A6 B6 C#7 D7 E7
+const SCALE_DARK    = [66, 69, 71, 73, 74, 76, 78, 81]; // F#4 A4 B4 C#5 D5 E5 F#5 A5
+const SCALE_ACID    = [47, 50, 52, 54, 57, 59, 61, 62]; // B2 D3 E3 F#3 A3 B3 C#4 D4
+const SCALE_BELL    = [78, 81, 83, 85, 86, 88, 90, 93]; // F#5 A5 B5 C#6 D6 E6 F#6 A6
 
 // 4-chord (8-bar) progressions per biome — all diatonic to 2 sharps!
 const BIOME_CHORDS = {
@@ -49,14 +50,12 @@ const BIOME_CHORDS = {
     { root: 42, pad: [54, 57, 61, 64, 69] }, // F#m9
   ],
   deep: [
-    { root: 42, pad: [54, 57, 61, 64, 68 - 1] }, // F#m9 (G#->G? Keep diatonic A/E/B -> [54,57,61,64,71] F#m11)
-    { root: 38, pad: [50, 57, 61, 66, 69] },     // Dmaj9 dark low voicing
-    { root: 40, pad: [52, 55, 59, 62, 66] },     // Em9
-    { root: 47, pad: [47, 54, 57, 62, 66] },     // Bm7 low
+    { root: 42, pad: [54, 57, 61, 64, 71] }, // F#m11
+    { root: 38, pad: [50, 57, 61, 66, 69] }, // Dmaj9 dark low voicing
+    { root: 40, pad: [52, 55, 59, 62, 66] }, // Em9
+    { root: 47, pad: [47, 54, 57, 62, 66] }, // Bm7 low
   ],
 };
-// Fix exact F#m11 voicing (pure diatonic: F#3 A3 C#4 E4 B4)
-BIOME_CHORDS.deep[0].pad = [54, 57, 61, 64, 71];
 
 // 16-step Amen / Liquid Jungle drum patterns (values = velocity 0..1)
 const KICK_PAT = {
@@ -65,6 +64,19 @@ const KICK_PAT = {
   open: [0.95, 0, 0.45, 0,  0, 0, 0, 0,  0, 0, 0.85, 0.42,  0, 0, 0, 0],
   deep: [0.92, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 0,  0.55, 0, 0, 0],
 };
+
+// Deep 808 sub-boom triggers (step16)
+const BOOM_808_PAT = [1.0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0.82, 0,  0, 0, 0.65, 0];
+
+// Tuned rolling jungle toms: 0=rest, 1=low tom, 2=mid tom, 3=high tom
+const TOM_PAT = [0, 0, 0, 2,  0, 0, 3, 0,  0, 2, 0, 1,  0, 3, 2, 1];
+
+// Twinkly sparkle synth 16th-note indices (-1 = rest)
+const TWINKLE_PAT = [0, 4, -1, 2,  5, -1, 7, 4,  -1, 3, 6, -1,  5, 2, -1, 7];
+
+// Industrial shipwreck metallic anvil/pipe clang & gritty piston hits
+const METAL_CLANG_PAT = [0, 0, 0, 0,  0.85, 0, 0, 0,  0, 0, 0.72, 0,  0, 0, 0.92, 0];
+const INDUSTRIAL_HIT_PAT = [0, 0, 0.55, 0,  0, 0.48, 0, 0.65,  0, 0.52, 0, 0,  0.85, 0, 0.60, 0.72];
 
 const SNARE_PAT = {
   reef: [0, 0, 0, 0,  0.55, 0, 0, 0.22,  0, 0.20, 0, 0,  0.60, 0, 0, 0.18],
@@ -155,9 +167,13 @@ export class UnderwaterAudioEngine {
 
     // Continuous drone / bass / pad voices
     this.padVoices = [];
+    this.etherealVoices = [];
+    this.etherealGain = null;
+    this.etherealFilter = null;
     this.reese = null;
     this.sub = null;
     this.whaleVoice = null;
+    this.hullDrone = null;
     this.lastChordIdx = -1;
   }
 
@@ -296,10 +312,12 @@ export class UnderwaterAudioEngine {
     this.delayFeedback.connect(this.delayFilter);
     this.delayReturn.connect(this.mixBus);
 
-    // Build continuous ambient synth layers (Atmospheric Pad, Wavy Sub-Bass, Wavy Reese Bass, Whale Drone)
+    // Build continuous ambient synth layers (Atmospheric Pad, Ethereal Shimmer Pad, Wavy Sub-Bass, Wavy Reese Bass, Whale Drone, Industrial Hull Drone)
     this._initPadSynth();
+    this._initEtherealPad();
     this._initWavyBassSynths();
     this._initWhaleDrone();
+    this._initHullDrone();
   }
 
   _initPadSynth() {
@@ -350,6 +368,53 @@ export class UnderwaterAudioEngine {
       oscA.start();
       oscB.start();
       this.padVoices.push({ oscA, oscB, pan });
+    }
+  }
+
+  _initEtherealPad() {
+    const ctx = this.ctx;
+    // Heavenly upper-octave glass/choir shimmer pad washed heavily into the 3.2s stereo reverb
+    this.etherealFilter = ctx.createBiquadFilter();
+    this.etherealFilter.type = 'bandpass';
+    this.etherealFilter.frequency.value = 2600;
+    this.etherealFilter.Q.value = 0.65;
+
+    const shimmerLfo = ctx.createOscillator();
+    shimmerLfo.frequency.value = 0.09;
+    const shimmerDepth = ctx.createGain();
+    shimmerDepth.gain.value = 720;
+    shimmerLfo.connect(shimmerDepth);
+    shimmerDepth.connect(this.etherealFilter.frequency);
+    shimmerLfo.start();
+
+    this.etherealGain = ctx.createGain();
+    this.etherealGain.gain.value = 0.075;
+
+    this.etherealFilter.connect(this.etherealGain);
+    this.etherealGain.connect(this.reverbSend);
+    const dryTap = ctx.createGain();
+    dryTap.gain.value = 0.35;
+    this.etherealGain.connect(dryTap);
+    dryTap.connect(this.mixBus);
+
+    // 4 airy upper-register detuned sine/triangle voices (+12 semitones above pad)
+    const initChord = BIOME_CHORDS.reef[0].pad;
+    for (let i = 0; i < 4; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = midiToHz(initChord[i + 1] + 12);
+      osc.detune.value = (i - 1.5) * 6.5;
+
+      const vGain = ctx.createGain();
+      vGain.gain.value = 0.16;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = lerp(-0.78, 0.78, i / 3);
+
+      osc.connect(vGain);
+      vGain.connect(pan);
+      pan.connect(this.etherealFilter);
+      osc.start();
+      this.etherealVoices.push({ osc, pan });
     }
   }
 
@@ -474,9 +539,51 @@ export class UnderwaterAudioEngine {
     this.whaleVoice = { osc, bp, gainNode: gain };
   }
 
+  _initHullDrone() {
+    const ctx = this.ctx;
+    // Groaning pressurized steel shipwreck hull resonance (detuned metallic saw/square through sweeping high-Q bandpass)
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'square';
+    osc1.frequency.value = midiToHz(42); // F#2
+    osc2.frequency.value = midiToHz(42) * 1.498; // metallic fifth / tritone tension harmonic
+    osc2.detune.value = -11;
+
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = createSoftSaturationCurve(28);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 260;
+    bp.Q.value = 5.4;
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.14;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 115;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(bp.frequency);
+    lfo.start();
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0;
+
+    osc1.connect(shaper);
+    osc2.connect(shaper);
+    shaper.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.mixBus);
+    gain.connect(this.reverbSend);
+
+    osc1.start();
+    osc2.start();
+    this.hullDrone = { osc1, osc2, bp, gainNode: gain };
+  }
+
   /**
    * Called every animation frame with the 3D scene's live telemetry snapshot.
-   * Smoothly morphs continuous pads, wavy sub-bass, Reese bass, filter warmth, and whale swells.
+   * Smoothly morphs continuous pads, wavy sub-bass, Reese bass, whale swells, and shipwreck hull resonance.
    */
   updateTelemetry(telemetry) {
     this.telemetry = telemetry;
@@ -485,6 +592,7 @@ export class UnderwaterAudioEngine {
     const now = this.ctx.currentTime;
     const bw = telemetry.biomeWeights;
     const sp = telemetry.nearbySpecies || {};
+    const wreckProx = sp.shipwreck || 0;
 
     // Sync dub delay to current BPM
     const stepSec = 60 / this.bpm / 4;
@@ -495,14 +603,23 @@ export class UnderwaterAudioEngine {
     const masterCutoff = lerp(15500, 6200, bw.deep * 0.85 + bw.open * 0.25);
     this.depthToneFilter.frequency.setTargetAtTime(masterCutoff, now, 0.25);
 
-    // Reverb send swells in cavernous Deep Ocean & Open Ocean
-    const revWet = lerp(0.38, 0.64, bw.deep * 0.9 + bw.open * 0.45);
+    // Reverb send swells in cavernous Deep Ocean, Open Ocean, and inside the hollow shipwreck
+    const revWet = lerp(0.38, 0.66, clamp(bw.deep * 0.9 + bw.open * 0.45 + wreckProx * 0.28, 0, 1));
     this.reverbReturn.gain.setTargetAtTime(revWet, now, 0.25);
 
     // Pad filter brightness & level (brighter in Reef/Kelp, lush warm dark in Open/Deep)
     const padCut = 2150 * bw.reef + 1450 * bw.kelp + 1050 * bw.open + 760 * bw.deep;
     this.padFilter.frequency.setTargetAtTime(padCut, now, 0.25);
     this.padGain.gain.setTargetAtTime(0.15 + 0.04 * bw.reef + 0.03 * bw.open, now, 0.2);
+
+    // Ethereal shimmer choir pad: heavenly upper-octave wash blooming in Reef, Kelp & near Nautiluses/Dolphins!
+    const nautProx = sp.nautilus || 0;
+    const dolphProx = sp.dolphin || 0;
+    const ethLevel = 0.085 * bw.reef + 0.075 * bw.kelp + 0.065 * bw.open + 0.055 * bw.deep + nautProx * 0.075 + dolphProx * 0.04;
+    this.etherealGain.gain.setTargetAtTime(clamp(ethLevel, 0.03, 0.19), now, 0.30);
+    const ethCut = 3200 * bw.reef + 2500 * bw.kelp + 2100 * bw.open + 1700 * bw.deep + nautProx * 800;
+    this.etherealFilter.frequency.setTargetAtTime(ethCut, now, 0.35);
+    if (nautProx > 0.28) this._markPulse('nautilus');
 
     // Wavy Sub-Bass prominence: lighter in Coral Reef, BIG and wavy in Open Ocean + Manta Rays!
     const mantaBoost = (sp.mantaRay || 0) * 0.18;
@@ -511,13 +628,17 @@ export class UnderwaterAudioEngine {
     this.sub.waveLfo.frequency.setTargetAtTime(0.36 + 0.38 * bw.open + 0.22 * (sp.mantaRay || 0), now, 0.25);
     this.sub.waveDepth.gain.setTargetAtTime(45 + 95 * bw.open + 65 * (sp.mantaRay || 0), now, 0.25);
 
-    // Deep Ocean Wavy Reese Bass: prominent in Deep Ocean + Anglerfish + subtle growl in Open Ocean!
+    // Deep Ocean & Shipwreck Wavy Reese Bass: swells with industrial grit near the steel wreck!
     const anglerBoost = (sp.anglerfish || 0) * 0.14;
-    const reeseLevel = 0.0 * bw.reef + 0.025 * bw.kelp + 0.11 * bw.open + 0.24 * bw.deep + anglerBoost;
-    this.reese.gainNode.gain.setTargetAtTime(clamp(reeseLevel, 0, 0.34), now, 0.20);
-    const reeseCut = 185 + 160 * bw.deep + 210 * (sp.anglerfish || 0) + 80 * bw.open;
+    const reeseLevel = 0.0 * bw.reef + 0.025 * bw.kelp + 0.11 * bw.open + 0.24 * bw.deep + anglerBoost + wreckProx * 0.13;
+    this.reese.gainNode.gain.setTargetAtTime(clamp(reeseLevel, 0, 0.36), now, 0.20);
+    const reeseCut = 185 + 160 * bw.deep + 210 * (sp.anglerfish || 0) + 80 * bw.open + wreckProx * 240;
     this.reese.filter.frequency.setTargetAtTime(reeseCut, now, 0.22);
-    this.reese.lfo.frequency.setTargetAtTime(0.28 + 0.26 * (sp.anglerfish || 0), now, 0.25);
+    this.reese.lfo.frequency.setTargetAtTime(0.28 + 0.26 * (sp.anglerfish || 0) + wreckProx * 0.32, now, 0.25);
+
+    // Pressurized industrial steel hull drone swells smoothly near the shipwreck
+    this.hullDrone.gainNode.gain.setTargetAtTime(wreckProx * 0.14, now, 0.28);
+    this.hullDrone.bp.frequency.setTargetAtTime(220 + wreckProx * 220, now, 0.30);
 
     // Whale harmonic swell when whales swim nearby in Open Ocean
     const whaleProx = sp.whale || 0;
@@ -592,15 +713,12 @@ export class UnderwaterAudioEngine {
 
     // Subtle wavy bass octave / fifth movement inside Open & Deep Ocean!
     if ((bw.open + bw.deep) > 0.25 && (step16 === 0 || step16 === 6 || step16 === 10 || step16 === 14)) {
-      const offsets = step16 === 0 ? 0 : step16 === 6 ? 7 : step16 === 10 ? 5 : 3;
-      // Keep bass movement diatonic (root, 5th, or octave)
       const semitone = step16 === 0 ? 0 : step16 === 10 ? 7 : step16 === 14 ? 12 : 0;
       const bassHz = midiToHz(chord.root + semitone);
       this.sub.osc1.frequency.setTargetAtTime(bassHz, t, 0.085);
       this.sub.osc2.frequency.setTargetAtTime(bassHz, t, 0.085);
       this.reese.osc1.frequency.setTargetAtTime(bassHz, t, 0.11);
       this.reese.osc2.frequency.setTargetAtTime(bassHz, t, 0.11);
-      void offsets;
     }
 
     // ---- 1. BLENDED JUNGLE / LIQUID DNB BREAKBEAT ----
@@ -619,12 +737,10 @@ export class UnderwaterAudioEngine {
       SNARE_PAT.open[step16] * bw.open +
       SNARE_PAT.deep[step16] * bw.deep;
 
-    // Sharks intensify classic Amen snare chops & syncopated fills!
     if (sharkPush > 0.08 && (step16 === 7 || step16 === 9 || step16 === 14 || step16 === 15)) {
       snareVel = Math.max(snareVel, sharkPush * 1.15);
       if (step16 === 14) this._markPulse('shark');
     }
-    // End-of-4-bar classic jungle break fill
     const isFillBar = bar === 3 || bar === 7;
     if (isFillBar && step16 >= 12 && (bw.kelp + bw.open > 0.35 || sharkPush > 0.1)) {
       snareVel = Math.max(snareVel, step16 === 13 || step16 === 15 ? 0.55 : 0.72);
@@ -636,7 +752,6 @@ export class UnderwaterAudioEngine {
       HAT_PAT.open[step16] * bw.open +
       HAT_PAT.deep[step16] * bw.deep;
 
-    // Tuna baitball adds shimmering crisp 16th-note ride/hat rolls!
     if (baitPush > 0.08) {
       hatVel = Math.max(hatVel, 0.28 + baitPush * 0.9);
       if (step16 % 4 === 2) this._markPulse('baitball');
@@ -645,6 +760,31 @@ export class UnderwaterAudioEngine {
     if (kickVel > 0.08) this._trigKick(t, kickVel);
     if (snareVel > 0.08) this._trigSnare(t, snareVel, bw.deep > 0.45);
     if (hatVel > 0.08) this._trigHat(t, hatVel, baitPush > 0.12);
+
+    // ---- 1B. DEEP 808 SUB-BOOM (Prominent in Open/Deep Ocean + Dolphins + Kelp!) ----
+    const dolphinProx = sp.dolphin || 0;
+    const boomStep = BOOM_808_PAT[step16];
+    const boomWeight = 0.18 * bw.reef + 0.45 * bw.kelp + 0.88 * bw.open + 0.92 * bw.deep + dolphinProx * 0.45;
+    if (boomStep > 0 && boomWeight > 0.22 && (step16 === 0 || bar % 2 === 1 || dolphinProx > 0.25)) {
+      const rootMidi = chord.root - (chord.root > 43 ? 12 : 0); // deep 808 sweet spot (33..43 MIDI -> 55..98Hz)
+      const tailDur = lerp(0.36, 0.78, bw.open * 0.8 + bw.deep * 0.95);
+      this._trigDeep808(t, midiToHz(rootMidi), clamp(boomStep * boomWeight * 0.34, 0.05, 0.42), tailDur);
+      if (dolphinProx > 0.18 && step16 === 0) this._markPulse('dolphin');
+    }
+
+    // ---- 1C. TUNED ROLLING JUNGLE TOMS (Octopuses + Kelp Forest + Fill Bars!) ----
+    const octoProx = sp.octopus || 0;
+    const tomSlot = TOM_PAT[step16];
+    const tomDrive = clamp(octoProx * 0.95 + bw.kelp * 0.42 + (isFillBar ? 0.55 : 0), 0, 1);
+    if (tomSlot > 0 && tomDrive > 0.18) {
+      if (isFillBar || Math.random() < 0.38 + tomDrive * 0.52) {
+        // Tune low/mid/high toms cleanly to chord root + octave/fifth/ninth!
+        const tomOffset = tomSlot === 1 ? 12 : tomSlot === 2 ? 19 : 24;
+        const tomHz = midiToHz(chord.root + tomOffset);
+        this._trigJungleTom(t, tomHz, tomDrive * 0.24, (tomSlot - 2) * 0.45);
+        if (octoProx > 0.12) this._markPulse('octopus');
+      }
+    }
 
     // ---- 2. ANIMAL-PROXIMITY MOTIF STEMS ----
 
@@ -657,6 +797,20 @@ export class UnderwaterAudioEngine {
         const note = SCALE_BRIGHT[(chimeIdx + bar) % SCALE_BRIGHT.length];
         this._trigChime(t, midiToHz(note), intensity * 0.22);
         this._markPulse('reefFish');
+      }
+    }
+
+    // Seahorses & Neon Lanternfish -> Delicate Twinkly Crystal Synths!
+    const seahorseProx = sp.seahorse || 0;
+    const lanternProx = sp.lanternfish || 0;
+    const twinkleIdx = TWINKLE_PAT[step16];
+    const twinkleDrive = clamp(seahorseProx * 0.9 + lanternProx * 0.95 + bw.reef * 0.32 + bw.deep * 0.22, 0, 1);
+    if (twinkleIdx >= 0 && twinkleDrive > 0.16) {
+      if (Math.random() < 0.34 + twinkleDrive * 0.52) {
+        const note = SCALE_TWINKLE[(twinkleIdx + bar + chordIdx) % SCALE_TWINKLE.length];
+        this._trigTwinkleSynth(t, midiToHz(note), twinkleDrive * 0.14);
+        if (seahorseProx > 0.12) this._markPulse('seahorse');
+        if (lanternProx > 0.12) this._markPulse('lanternfish');
       }
     }
 
@@ -700,6 +854,32 @@ export class UnderwaterAudioEngine {
       this._trigDubStab(t, chord.pad.slice(0, 3), squidProx * 0.20);
       this._markPulse('squid');
     }
+
+    // ---- 3. STEEL SHIPWRECK INDUSTRIAL TECHSTEP / METALLIC LAYER ----
+    const wreckProx = sp.shipwreck || 0;
+    if (wreckProx > 0.08) {
+      // Metallic steel pipe / anvil clangs echoing through dub delay & cavern reverb
+      const clangVel = METAL_CLANG_PAT[step16];
+      if (clangVel > 0 && (bar % 2 === 0 || step16 === 14)) {
+        const clangHz = midiToHz(chord.root + (step16 === 4 ? 24 : step16 === 10 ? 31 : 27));
+        this._trigMetalClang(t, clangHz, wreckProx * clangVel * 0.22);
+        this._markPulse('shipwreck');
+      }
+
+      // Crunchy industrial piston / mechanical rim-clanks locking into the DnB break
+      const indVel = INDUSTRIAL_HIT_PAT[step16];
+      if (indVel > 0) {
+        this._trigIndustrialHit(t, wreckProx * indVel * 0.24);
+        if (step16 === 12) this._markPulse('shipwreck');
+      }
+
+      // Haunting naval sonar ping every 2 bars when close to the sunken hull
+      if (wreckProx > 0.28 && step16 === 0 && bar % 2 === 0) {
+        const sonarMidi = chordIdx % 2 === 0 ? 78 : 83; // F#5 / B5 — consonant with key!
+        this._trigSonarPing(t, midiToHz(sonarMidi), wreckProx * 0.15);
+        this._markPulse('shipwreck');
+      }
+    }
   }
 
   _glideHarmony(chord, t) {
@@ -709,11 +889,19 @@ export class UnderwaterAudioEngine {
       this.padVoices[i].oscA.frequency.setTargetAtTime(hz, t, 0.35);
       this.padVoices[i].oscB.frequency.setTargetAtTime(hz, t, 0.35);
     }
+    for (let i = 0; i < this.etherealVoices.length; i++) {
+      const midi = chord.pad[(i + 1) % chord.pad.length] + 12;
+      this.etherealVoices[i].osc.frequency.setTargetAtTime(midiToHz(midi), t, 0.55);
+    }
     const bassHz = midiToHz(chord.root);
     this.sub.osc1.frequency.setTargetAtTime(bassHz, t, 0.14);
     this.sub.osc2.frequency.setTargetAtTime(bassHz, t, 0.14);
     this.reese.osc1.frequency.setTargetAtTime(bassHz, t, 0.16);
     this.reese.osc2.frequency.setTargetAtTime(bassHz, t, 0.16);
+    if (this.hullDrone) {
+      this.hullDrone.osc1.frequency.setTargetAtTime(bassHz, t, 0.25);
+      this.hullDrone.osc2.frequency.setTargetAtTime(bassHz * 1.498, t, 0.25);
+    }
   }
 
   // ---- SYNTHESIZED DRUM VOICES ----
@@ -998,5 +1186,212 @@ export class UnderwaterAudioEngine {
       osc.start(t);
       osc.stop(t + 0.30);
     }
+  }
+
+  _trigDeep808(t, rootHz, vel, tailDur = 0.65) {
+    // Classic warm deep 808 sub-boom: punchy pitch drop into long resonant tuned sub tail
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const startHz = Math.max(82, rootHz * 2.15);
+    osc.frequency.setValueAtTime(startHz, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(32, rootHz), t + 0.055);
+
+    // Subtle warm harmonic overtone for clarity on laptop speakers & headphones
+    const harm = ctx.createOscillator();
+    harm.type = 'triangle';
+    harm.frequency.setValueAtTime(startHz * 1.5, t);
+    harm.frequency.exponentialRampToValueAtTime(Math.max(64, rootHz * 2), t + 0.055);
+    const hGain = ctx.createGain();
+    hGain.gain.setValueAtTime(0.16 * vel, t);
+    hGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 185;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(vel, t + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + tailDur);
+
+    osc.connect(lp);
+    harm.connect(hGain);
+    hGain.connect(lp);
+    lp.connect(env);
+    env.connect(this.mixBus);
+
+    osc.start(t);
+    harm.start(t);
+    osc.stop(t + tailDur + 0.04);
+    harm.stop(t + 0.22);
+  }
+
+  _trigJungleTom(t, hz, vel, panVal = 0) {
+    // Tuned rolling jungle / tribal tom with membrane pitch bend & warm punch
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(hz * 1.52, t);
+    osc.frequency.exponentialRampToValueAtTime(hz, t + 0.055);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(hz * 4.5, t);
+    lp.frequency.exponentialRampToValueAtTime(hz * 1.8, t + 0.16);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(vel, t + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = clamp(panVal, -0.75, 0.75);
+
+    osc.connect(lp);
+    lp.connect(env);
+    env.connect(pan);
+    pan.connect(this.mixBus);
+    pan.connect(this.reverbSend);
+
+    osc.start(t);
+    osc.stop(t + 0.27);
+  }
+
+  _trigTwinkleSynth(t, hz, vel) {
+    // Delicate sparkling crystal/celesta twinkle synth floating through stereo delay & reverb
+    const ctx = this.ctx;
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    oscA.type = 'sine';
+    oscB.type = 'triangle';
+    oscA.frequency.value = hz;
+    oscB.frequency.value = hz * 2.003; // sparkling detuned shimmer octave
+
+    const gB = ctx.createGain();
+    gB.gain.value = 0.26;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 950;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(vel, t + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = (Math.random() - 0.5) * 0.92;
+
+    oscA.connect(hp);
+    oscB.connect(gB);
+    gB.connect(hp);
+    hp.connect(env);
+    env.connect(pan);
+    pan.connect(this.mixBus);
+    pan.connect(this.delaySend);
+    pan.connect(this.reverbSend);
+
+    oscA.start(t);
+    oscB.start(t);
+    oscA.stop(t + 0.66);
+    oscB.stop(t + 0.66);
+  }
+
+  _trigMetalClang(t, baseHz, vel) {
+    // Industrial steel pipe / hull anvil strike: 4 inharmonic metallic partials into resonant filter & dub reverb
+    const ctx = this.ctx;
+    const ratios = [1.0, 1.414, 2.756, 3.918];
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(clamp(baseHz * 2.6, 800, 3200), t);
+    bp.frequency.exponentialRampToValueAtTime(clamp(baseHz * 1.3, 450, 1800), t + 0.42);
+    bp.Q.value = 3.6;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(vel, t + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
+
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = (Math.random() - 0.5) * 0.78;
+
+    bp.connect(env);
+    env.connect(pan);
+    pan.connect(this.mixBus);
+    pan.connect(this.delaySend);
+    pan.connect(this.reverbSend);
+
+    for (let i = 0; i < ratios.length; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = i % 2 === 0 ? 'square' : 'sawtooth';
+      osc.frequency.value = baseHz * ratios[i];
+      const g = ctx.createGain();
+      g.gain.value = 0.34 / (i + 1);
+      osc.connect(g);
+      g.connect(bp);
+      osc.start(t);
+      osc.stop(t + 0.60);
+    }
+  }
+
+  _trigIndustrialHit(t, vel) {
+    // Crunchy mechanical piston / metallic rim-clank layering techstep grit into the break
+    const ctx = this.ctx;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1650 + Math.random() * 900;
+    bp.Q.value = 6.2;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, t);
+    nGain.gain.linearRampToValueAtTime(vel, t + 0.002);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = (Math.random() - 0.5) * 0.6;
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(pan);
+    pan.connect(this.mixBus);
+    pan.connect(this.delaySend);
+
+    noise.start(t, Math.random() * 1.6, 0.09);
+  }
+
+  _trigSonarPing(t, hz, vel) {
+    // Haunting underwater naval sonar ping echoing across stereo dub tape delay & cavern reverb
+    const ctx = this.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = hz;
+
+    const over = ctx.createOscillator();
+    over.type = 'sine';
+    over.frequency.value = hz * 2.002;
+    const oGain = ctx.createGain();
+    oGain.gain.value = 0.14;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(vel, t + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 1.35);
+
+    osc.connect(env);
+    over.connect(oGain);
+    oGain.connect(env);
+    env.connect(this.mixBus);
+    env.connect(this.delaySend);
+    env.connect(this.reverbSend);
+
+    osc.start(t);
+    over.start(t);
+    osc.stop(t + 1.4);
+    over.stop(t + 1.4);
   }
 }

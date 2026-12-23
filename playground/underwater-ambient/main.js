@@ -106,14 +106,16 @@ function initApp() {
     });
   }
 
+  function jumpTo(target) {
+    world.jumpToBiome(target);
+    world.update(0, elapsed);
+    audio.updateTelemetry(world.telemetry);
+    refreshHud(true);
+  }
+
   // Biome quick-jump buttons
   for (const btn of biomeBtns) {
-    btn.addEventListener('click', () => {
-      world.jumpToBiome(btn.dataset.biome);
-      world.update(0, elapsed);
-      audio.updateTelemetry(world.telemetry);
-      refreshHud(true);
-    });
+    btn.addEventListener('click', () => jumpTo(btn.dataset.biome));
   }
 
   // Speed selector
@@ -157,10 +159,11 @@ function initApp() {
     else if (e.key === ' ') {
       e.preventDefault();
       pauseBtn.click();
-    } else if (e.key === '1') world.jumpToBiome('reef');
-    else if (e.key === '2') world.jumpToBiome('kelp');
-    else if (e.key === '3') world.jumpToBiome('open');
-    else if (e.key === '4') world.jumpToBiome('deep');
+    } else if (e.key === '1') jumpTo('reef');
+    else if (e.key === '2') jumpTo('kelp');
+    else if (e.key === '3') jumpTo('open');
+    else if (e.key === '4') jumpTo('deep');
+    else if (e.key === '5') jumpTo('wreck');
   });
 
   // Scrubber drag to scrub anywhere along the 4-biome loop
@@ -249,15 +252,20 @@ function initApp() {
 
     const tel = world.telemetry;
     const dom = tel.dominantBiome;
+    const wreckActive = (tel.nearbySpecies.shipwreck || 0) >= 0.42;
+    const accentColor = wreckActive ? '#f97316' : dom.accentColor;
 
-    document.documentElement.style.setProperty('--hud-accent', dom.accentColor);
-    biomeNameEl.textContent = dom.name;
+    document.documentElement.style.setProperty('--hud-accent', accentColor);
+    biomeNameEl.textContent = wreckActive ? 'Steel Shipwreck' : dom.name;
     depthEl.textContent = `${tel.depthMeters} m`;
-    musicHintEl.textContent = dom.musicHint;
+    musicHintEl.textContent = wreckActive
+      ? 'Industrial steel hull resonance, metallic clangs & naval sonar'
+      : dom.musicHint;
     scrubberThumb.style.left = `${(tel.pathU * 100).toFixed(2)}%`;
 
     for (const btn of biomeBtns) {
-      btn.setAttribute('aria-pressed', btn.dataset.biome === dom.id ? 'true' : 'false');
+      const pressed = wreckActive ? btn.dataset.biome === 'wreck' : btn.dataset.biome === dom.id;
+      btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
     }
     for (const b of BIOMES) {
       const fill = mixFills[b.id];
@@ -334,7 +342,10 @@ function initApp() {
       godRays: world.godRays,
     });
 
-    drawSpectrum(world.telemetry.dominantBiome.accentColor);
+    const specColor = (world.telemetry.nearbySpecies.shipwreck || 0) >= 0.42
+      ? '#f97316'
+      : world.telemetry.dominantBiome.accentColor;
+    drawSpectrum(specColor);
     refreshHud(false);
     requestAnimationFrame(frame);
   }
