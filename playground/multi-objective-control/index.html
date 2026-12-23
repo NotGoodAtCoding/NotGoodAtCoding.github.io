@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive follow-up module to Control Theory exploring multi-objective Pareto optimization, MIMO LQR, over-actuated control allocation, and 3D bounded aircraft optimization.">
+  <title>Control Theory II: Multi-Objective &amp; MIMO Optimization — NotGoodAtCoding</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="../control-theory/control-theory.css">
+  <link rel="stylesheet" href="./multi-objective.css">
+</head>
+<body>
+  <header>
+    <a class="site-title" href="/">NotGoodAtCoding</a>
+    <nav>
+      <a href="/">home</a>
+      <a href="/op-core/">op-core</a>
+      <a href="/playground/" aria-current="page">playground</a>
+      <a href="/about.html">about</a>
+    </nav>
+  </header>
+
+  <main class="wide ct-main">
+    <div class="ct-prose">
+      <h1>Control Theory II: Multi-Objective &amp; MIMO Optimization</h1>
+      <div class="mo-hero-nav">
+        <span class="tag">pareto · mimo lqr · control allocation · 3d flight</span>
+        <a href="/playground/control-theory/">&larr; Part 1: Control Theory</a>
+        <span>&middot;</span>
+        <a href="/playground/">playground</a>
+      </div>
+      <p>
+        In <a href="/playground/control-theory/">Part 1</a>, most problems had a single goal:
+        minimize arrival time <code>T</code> or track one altitude <code>y*</code>. Real engineering
+        systems almost never have a single scalar objective &mdash; and rarely have just one input.
+        Instead, we face a <strong>higher-dimensional output space</strong> (time, fuel, comfort,
+        stability, safety margins) coupled to a <strong>higher-dimensional, bounded input space</strong>
+        (steering + throttle, differential rotors, redundant thrusters, or 6+ flight effectors).
+      </p>
+      <p>
+        When objectives compete, there is no single "best" answer &mdash; there is a
+        <strong>feasible set</strong> and a <strong>Pareto frontier</strong> of optimal tradeoffs.
+        Each lab below pairs the core multivariable math with an interactive simulation.
+      </p>
+    </div>
+
+    <ul class="ct-toc" aria-label="Module sections">
+      <li><a href="#sec1">1. Pareto Frontiers (2D Car)</a></li>
+      <li><a href="#sec2">2. MIMO LQR &amp; Q/R Weights</a></li>
+      <li><a href="#sec3">3. Over-Actuation &amp; Nullspace</a></li>
+      <li><a href="#sec4">4. 3D Bounded Airplane</a></li>
+      <li><a href="#summary">5. Synthesis</a></li>
+    </ul>
+
+    <!-- SECTION 1 -->
+    <section id="sec1" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 1 · Multi-Objective Scalarization &amp; Pareto Optimality</div>
+        <h2>2D Car: Trading Off Time to Arrival vs. Fuel Efficiency</h2>
+        <p>
+          In Part 1's bang-bang car, minimizing arrival time <code>J = T</code> alone forced 100%
+          gas followed by 100% brake. Now add a second competing output &mdash; <strong>total fuel
+          consumed <code>F</code></strong> &mdash; in a 2D driving plane with aerodynamic drag,
+          cornering resistance, and a localized high-drag headwind/grade patch:
+        </p>
+        <div class="formula">
+          Objectives: minimize &nbsp;J<sub>1</sub> = T (arrival time), &nbsp;J<sub>2</sub> = F = &int;<sub>0</sub><sup>T</sup> f&#x0307;(x, y, v, u) dt<br>
+          Burn rate: f&#x0307; = c<sub>idle</sub> + c<sub>aero</sub>(1 + k<sub>wind</sub>(x,y))&middot;v&sup3; + c<sub>acc</sub>&middot;max(0, a)<sup>2</sup> + c<sub>lat</sub>(v&sup2;&kappa;)&sup2;<br>
+          Eco cruise speed (min fuel/m): d/dv[(c<sub>idle</sub> + c<sub>aero</sub>v&sup3;)/v] = 0 &nbsp;&rArr;&nbsp; v<sub>eco</sub> = (c<sub>idle</sub> / 2c<sub>aero</sub>)<sup>1/3</sup>
+        </div>
+        <p>
+          Notice the physics of why <em>two</em> extremes are wasteful: driving too slowly wastes
+          fuel idling (<code>c<sub>idle</sub>&middot;T</code> grows as <code>1/v</code>), while
+          driving too fast burns cubic aerodynamic power (<code>&prop; v&sup3;</code>) and throws
+          kinetic energy away as brake heat. Even spatially in 2D, the fastest route cuts straight
+          through a headwind/grade zone, whereas the fuel-optimal route curves <em>around</em> it.
+        </p>
+        <p>
+          A trajectory is <strong>Pareto-optimal</strong> if no other feasible plan beats it in
+          both time and fuel simultaneously. Sweeping a scalarization weight
+          <code>w &isin; [0, 1]</code> in <code>J(w) = w&middot;T&#x0303; + (1&minus;w)&middot;F&#x0303;</code>
+          traces the convex lower-left boundary of achievable <code>(T, F)</code> outcomes.
+        </p>
+      </div>
+
+      <div id="sim-sec1" class="sim-card"></div>
+    </section>
+
+    <!-- SECTION 2 -->
+    <section id="sec2" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 2 · Matrix-Weighted MIMO Optimal Control</div>
+        <h2>Higher-Dimensional Output Spaces: Twin-Rotor Drone LQR</h2>
+        <p>
+          Scalar weights work for two episode metrics, but closed-loop vehicles juggle
+          <strong>coupled multi-dimensional states and inputs</strong> simultaneously. A planar
+          twin-rotor cargo drone has <strong>6 states</strong>
+          <code>x = [p<sub>x</sub>, p<sub>z</sub>, &theta;, v<sub>x</sub>, v<sub>z</sub>, &omega;]<sup>T</sup></code>
+          and <strong>2 coupled rotor inputs</strong> <code>u = [T<sub>L</sub>, T<sub>R</sub>]<sup>T</sup></code>.
+          To accelerate horizontally, it <em>must</em> tilt (<code>a<sub>x</sub> &approx; g&middot;&theta;</code>),
+          creating a direct physical conflict between position speed and keeping a fragile camera or
+          cargo level.
+        </p>
+        <div class="formula">
+          Quadratic multi-output cost: J = &int;<sub>0</sub><sup>&infin;</sup> (x<sup>T</sup>Q x + u<sup>T</sup>R u) dt<br>
+          Q = diag(Q<sub>pos</sub>, Q<sub>pos</sub>, Q<sub>&theta;</sub>, Q<sub>vel</sub>, Q<sub>vel</sub>, Q<sub>&omega;</sub>), &nbsp; R = diag(R<sub>u</sub>, R<sub>u</sub>)<br>
+          Optimal MIMO law (DARE): u* = u<sub>hover</sub> &minus; K(Q, R)&middot;(x &minus; x*), &nbsp; K &isin; &Ropf;<sup>2&times;6</sup>
+        </div>
+        <p>
+          Instead of hand-tuning 12 coupled PID gains, the <strong>Linear Quadratic Regulator
+          (LQR)</strong> lets you declare your priorities directly in the multi-dimensional output
+          space via <code>Q</code> and <code>R</code>. Solving the Discrete Algebraic Riccati
+          Equation (DARE) live yields the provably optimal coupled gain matrix <code>K</code>,
+          while the 4-axis radar chart quantifies the exact tradeoff across <em>Speed</em>,
+          <em>Levelness</em>, <em>Economy</em>, and <em>Actuator Headroom</em>.
+        </p>
+      </div>
+
+      <div id="sim-sec2" class="sim-card"></div>
+    </section>
+
+    <!-- SECTION 3 -->
+    <section id="sec3" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 3 · Redundant Actuators, Polytopes &amp; Nullspace Freedom</div>
+        <h2>When Input Dimension Exceeds Output Dimension: Control Allocation</h2>
+        <p>
+          Now flip the dimensionality question: what happens when you have <em>more</em> bounded
+          inputs than output degrees of freedom (<code>dim(u) &gt; dim(y)</code>)? Our hexagonal
+          orbital docking pod produces a <strong>3D wrench</strong>
+          <code>v = [F<sub>x</sub>, F<sub>y</sub>, &tau;<sub>z</sub>]<sup>T</sup> &isin; &Ropf;&sup3;</code>
+          using <strong>6 canted cold-gas thrusters</strong> <code>u &isin; [0, 1]<sup>6</sup></code>:
+        </p>
+        <div class="formula">
+          Linear effectiveness map: B&middot;u = v<sub>cmd</sub>, &nbsp; B &isin; &Ropf;<sup>3&times;6</sup>, &nbsp; 0 &le; u<sub>i</sub> &le; u<sub>max,i</sub><br>
+          Nullspace family: u = u* + &alpha;&middot;n &nbsp; where &nbsp; B&middot;n = 0 &nbsp;&rArr;&nbsp; B&middot;u = B&middot;u* = v<sub>cmd</sub>
+        </div>
+        <p>
+          Because <code>dim(u) = 6 &gt; rank(B) = 3</code>, there is a <strong>3-dimensional
+          nullspace</strong> of distinct thruster combinations that all deliver the <em>exact same</em>
+          net force and torque! That extra freedom lets a <strong>control allocator</strong> optimize
+          secondary objectives inside the box bounds <code>[0, 1]<sup>6</sup></code>:
+        </p>
+        <div class="formula">
+          Min Energy (L<sub>2</sub>): min &frac12;||u||<sub>2</sub>&sup2; &nbsp;&nbsp;|&nbsp;&nbsp;
+          Min Fuel (L<sub>1</sub>): min &Sigma; u<sub>i</sub> &nbsp;&nbsp;|&nbsp;&nbsp;
+          Min Peak Wear (L<sub>&infin;</sub>): min max<sub>i</sub> u<sub>i</sub>
+        </div>
+        <p>
+          Just as importantly, actuator redundancy buys <strong>fault tolerance</strong>: if a
+          nozzle fails (<code>u<sub>max,k</sub> = 0</code>), the convex <strong>Attainable Force
+          Set (AMS)</strong> shrinks rather than collapsing, and the allocator immediately re-routes
+          thrust through the surviving nozzles.
+        </p>
+      </div>
+
+      <div id="sim-sec3" class="sim-card"></div>
+    </section>
+
+    <!-- SECTION 4 -->
+    <section id="sec4" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 4 · High-Dimensional Synthesis in 3D Space</div>
+        <h2>3D Fully-Actuated Airplane: Multiple Options Within Hard Bounds</h2>
+        <p>
+          Put every idea together on a <strong>3D fully-actuated aircraft</strong> flying from a
+          cruise entry point to a 3D target waypoint gate <code>(x*, y*, z*)</code>. Unlike Part 1's
+          2-input planar airplane, this vehicle has <strong>6 bounded control effectors</strong>:
+          main <strong>Throttle</strong>, <strong>Elevator</strong>, <strong>Ailerons</strong>,
+          <strong>Rudder</strong>, <strong>2-Axis Thrust Vectoring</strong>, and
+          <strong>Direct-Lift Flaps</strong>.
+        </p>
+        <div class="formula">
+          4D Output Vector: y(plan) = [Time T, &nbsp;Fuel F, &nbsp;Peak Load G<sub>max</sub>, &nbsp;Peak Actuator %]<sup>T</sup><br>
+          Hard Operational Bounds: G<sub>max</sub> &le; G<sub>bound</sub>, &nbsp; |&phi;|<sub>max</sub> &le; &phi;<sub>bound</sub>, &nbsp; |u<sub>i</sub>(t)| &le; 100% &nbsp;&forall;i, t<br>
+          Constrained Synthesis: min<sub>plan &isin; Feasible</sub> &nbsp;&Sigma;<sub>k=1..4</sub> w<sub>k</sub>&middot;y&#x0303;<sub>k</sub>(plan)
+        </div>
+        <p>
+          Because the aircraft can trade trajectory curvature, speed, climb timing, <em>and</em>
+          how it splits turning force between aerodynamic wing banking vs. direct thrust vectoring
+          and flaps, there are <strong>multiple qualitatively distinct 3D solutions</strong> that
+          reach the exact same gate: a fast bank-and-burn sprint, a fuel-sipping eco cruise-climb,
+          a gentle low-G passenger arc, and a wings-level 3D thrust-vectored maneuver.
+        </p>
+        <p>
+          To inspect a 4-dimensional output space at a glance, the right panel uses a
+          <strong>Parallel Coordinates Plot</strong> with live red bound-violation zones. Tighten
+          the G-load or bank bounds &mdash; or disable thrust vectoring &mdash; to watch solutions
+          drop out of the feasible set in real time while the custom optimizer adapts.
+        </p>
+      </div>
+
+      <div id="sim-sec4" class="sim-card"></div>
+    </section>
+
+    <!-- SUMMARY -->
+    <section id="summary" class="ct-section">
+      <div class="ct-prose">
+        <div class="ct-section-kicker">Section 5 · Synthesis</div>
+        <h2>Matching Output Complexity to Input Freedom</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Problem Structure</th>
+                <th>Dimensionality</th>
+                <th>Mathematical Tool</th>
+                <th>Key Engineering Insight</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Multi-Objective Trajectory</strong> (2D Car)</td>
+                <td>2+ competing scalar costs</td>
+                <td>Pareto frontier &amp; weighted scalarization <code>&Sigma; w<sub>i</sub> J<sub>i</sub></code></td>
+                <td>No single optimum exists; preferences select a point on the non-dominated front.</td>
+              </tr>
+              <tr>
+                <td><strong>Coupled MIMO Feedback</strong> (Twin-Rotor Drone)</td>
+                <td>6 states, 2 coupled inputs</td>
+                <td>LQR &amp; Riccati equation <code>J = &int;(x<sup>T</sup>Qx + u<sup>T</sup>Ru)dt</code></td>
+                <td>Weight matrices shape high-dimensional output behavior without manual loop decoupling.</td>
+              </tr>
+              <tr>
+                <td><strong>Over-Actuated Allocation</strong> (6-Thruster Pod)</td>
+                <td><code>dim(u) &gt; dim(y)</code> with box bounds</td>
+                <td>Constrained QP / <code>L<sub>1</sub>, L<sub>2</sub>, L<sub>&infin;</sub></code> &amp; Nullspace <code>N(B)</code></td>
+                <td>Redundant inputs create a feasible polytope enabling secondary optimization &amp; fault survival.</td>
+              </tr>
+              <tr>
+                <td><strong>Bounded 3D Synthesis</strong> (3D Airplane)</td>
+                <td>6 effectors, 4D outputs, hard bounds</td>
+                <td>Constrained multi-option search + Parallel Coordinates</td>
+                <td>Constraints prune the feasible set; full 3D actuation unlocks alternate routes when bounds tighten.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="ct-callout">
+          <p>
+            <strong>Connecting to real-world autonomy:</strong> Modern flight computers, reusable
+            rockets, and autonomous vehicles combine all four layers into a stack: a
+            <strong>multi-objective planner</strong> picks a feasible trajectory along the Pareto
+            front, an <strong>LQR / MPC tracker</strong> computes desired 6-DOF wrenches while
+            respecting state bounds, and a <strong>control allocator</strong> distributes those
+            wrenches across redundant bounded actuators in real time.
+          </p>
+        </div>
+
+        <div class="mo-part-nav">
+          <a href="/playground/control-theory/">&larr; Part 1: Control Theory Foundations</a>
+          <a href="/playground/">All Playground Modules &rarr;</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="/playground/">&larr; back to playground</a>
+    &middot;
+    <a href="/playground/control-theory/">part 1</a>
+    &middot;
+    <a href="/">home</a>
+  </footer>
+
+  <script type="module">
+    import { initSection1 } from './sec1-car-pareto.js';
+    import { initSection2 } from './sec2-mimo-lqr.js';
+    import { initSection3 } from './sec3-allocation.js';
+    import { initSection4 } from './sec4-airplane-3d.js';
+
+    initSection1(document.getElementById('sim-sec1'));
+    initSection2(document.getElementById('sim-sec2'));
+    initSection3(document.getElementById('sim-sec3'));
+    initSection4(document.getElementById('sim-sec4'));
+  </script>
+</body>
+</html>
