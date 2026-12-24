@@ -164,6 +164,7 @@ function initApp() {
     else if (e.key === '3') jumpTo('open');
     else if (e.key === '4') jumpTo('deep');
     else if (e.key === '5') jumpTo('wreck');
+    else if (e.key === '6') jumpTo('tunnel');
   });
 
   // Scrubber drag to scrub anywhere along the 4-biome loop
@@ -252,19 +253,26 @@ function initApp() {
 
     const tel = world.telemetry;
     const dom = tel.dominantBiome;
-    const wreckActive = (tel.nearbySpecies.shipwreck || 0) >= 0.42;
-    const accentColor = wreckActive ? '#f97316' : dom.accentColor;
+    const tunnelActive = (tel.tunnelProx || 0) >= 0.35;
+    const wreckActive = !tunnelActive && (tel.nearbySpecies.shipwreck || 0) >= 0.42;
+    const accentColor = tunnelActive ? '#fb7185' : wreckActive ? '#f97316' : dom.accentColor;
 
     document.documentElement.style.setProperty('--hud-accent', accentColor);
-    biomeNameEl.textContent = wreckActive ? 'Steel Shipwreck' : dom.name;
+    biomeNameEl.textContent = tunnelActive ? 'Volcanic Tunnel' : wreckActive ? 'Steel Shipwreck' : dom.name;
     depthEl.textContent = `${tel.depthMeters} m`;
-    musicHintEl.textContent = wreckActive
-      ? 'Industrial steel hull resonance, metallic clangs & naval sonar'
-      : dom.musicHint;
+    musicHintEl.textContent = tunnelActive
+      ? 'Gooey anemone squelch, choppy crustacean perc & urchin breakcore'
+      : wreckActive
+        ? 'Industrial steel hull resonance, metallic clangs & naval sonar'
+        : dom.musicHint;
     scrubberThumb.style.left = `${(tel.pathU * 100).toFixed(2)}%`;
 
     for (const btn of biomeBtns) {
-      const pressed = wreckActive ? btn.dataset.biome === 'wreck' : btn.dataset.biome === dom.id;
+      const pressed = tunnelActive
+        ? btn.dataset.biome === 'tunnel'
+        : wreckActive
+          ? btn.dataset.biome === 'wreck'
+          : btn.dataset.biome === dom.id;
       btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
     }
     for (const b of BIOMES) {
@@ -327,7 +335,7 @@ function initApp() {
     }
 
     const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
-    mat4Perspective((58 * Math.PI) / 180, aspect, 0.6, 220, projMat);
+    mat4Perspective((64 * Math.PI) / 180, aspect, 0.6, 235, projMat);
     const lookTarget = v3Add(world.camPos, world.camForward);
     mat4LookAt(world.camPos, lookTarget, [0, 1, 0], viewMat);
     mat4Mul(projMat, viewMat, viewProjMat);
@@ -342,9 +350,11 @@ function initApp() {
       godRays: world.godRays,
     });
 
-    const specColor = (world.telemetry.nearbySpecies.shipwreck || 0) >= 0.42
-      ? '#f97316'
-      : world.telemetry.dominantBiome.accentColor;
+    const specColor = (world.telemetry.tunnelProx || 0) >= 0.35
+      ? '#fb7185'
+      : (world.telemetry.nearbySpecies.shipwreck || 0) >= 0.42
+        ? '#f97316'
+        : world.telemetry.dominantBiome.accentColor;
     drawSpectrum(specColor);
     refreshHud(false);
     requestAnimationFrame(frame);

@@ -1399,6 +1399,265 @@ export function buildWreckDebrisMesh() {
   return mb.build();
 }
 
+// ---- 20. VOLCANIC LAVA-TUBE TUNNEL (Deep Ocean -> Coral Reef ascending cavern) ----
+
+export function buildVolcanicTunnelMesh(spline, terrainHeightAt, uStart = 0.935, uSpan = 0.082) {
+  const mb = new MeshBuilder(TEX.BASALT, 0.16);
+  const rng = createRng(7711);
+
+  const rings = 12;
+  const sides = 12;
+  const darkRock = [0.16, 0.14, 0.18];
+  const warmRock = [0.24, 0.16, 0.15];
+  const outerRock = [0.12, 0.11, 0.16];
+  const lavaHot = [1.0, 0.36, 0.08];
+  const lavaCore = [1.0, 0.68, 0.18];
+
+  const innerRings = [];
+  const outerRings = [];
+  const frames = [];
+
+  for (let r = 0; r <= rings; r++) {
+    const f = r / rings;
+    const u = (uStart + f * uSpan) % 1;
+    const center = spline.eval(u);
+    const fwd = spline.tangent(u);
+    let right = v3Cross(fwd, [0, 1, 0]);
+    if (Math.hypot(right[0], right[1], right[2]) < 1e-4) right = [1, 0, 0];
+    else right = v3Norm(right);
+    const up = v3Norm(v3Cross(right, fwd));
+
+    // Flare both tunnel portals slightly wider for dramatic entry & sunlit reef exit
+    const portalFlare = 1.0 + 0.24 * Math.pow(Math.abs(f * 2 - 1), 2.4);
+    const baseRx = 10.8 * portalFlare;
+    const baseRy = 9.4 * portalFlare;
+
+    const inPts = [];
+    const outPts = [];
+    for (let s = 0; s < sides; s++) {
+      const ang = (s / sides) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      // Flatten the cavern floor slightly so creatures & anemones sit naturally on the bottom
+      const floorFlat = sa < -0.35 ? 0.78 : 1.0;
+      const crag = 0.90 + 0.20 * Math.sin(r * 2.1 + s * 1.7) + (rng() - 0.5) * 0.12;
+      const rx = baseRx * crag;
+      const ry = baseRy * floorFlat * crag;
+      const wallThick = 3.8 + (rng() - 0.5) * 1.1;
+
+      const ix = center[0] + right[0] * (ca * rx) + up[0] * (sa * ry);
+      const iy = center[1] + right[1] * (ca * rx) + up[1] * (sa * ry);
+      const iz = center[2] + right[2] * (ca * rx) + up[2] * (sa * ry);
+      inPts.push([ix, iy, iz]);
+
+      const ox = center[0] + right[0] * (ca * (rx + wallThick)) + up[0] * (sa * (ry + wallThick));
+      const oy = center[1] + right[1] * (ca * (rx + wallThick)) + up[1] * (sa * (ry + wallThick));
+      const oz = center[2] + right[2] * (ca * (rx + wallThick)) + up[2] * (sa * (ry + wallThick));
+      outPts.push([ox, oy, oz]);
+    }
+    innerRings.push(inPts);
+    outerRings.push(outPts);
+    frames.push({ center, right, up, f, u });
+  }
+
+  for (let r = 0; r < rings; r++) {
+    const inA = innerRings[r];
+    const inB = innerRings[r + 1];
+    const outA = outerRings[r];
+    const outB = outerRings[r + 1];
+
+    for (let s = 0; s < sides; s++) {
+      const sn = (s + 1) % sides;
+      // Glowing molten magma fissure seams inlaid into selected inner basalt facets!
+      const isFloorCrack = s === 8 || s === 9;
+      const isWallVein = (r % 2 === 1 && (s === 0 || s === 5 || s === 6)) || (r % 3 === 0 && (s === 1 || s === 4));
+      const isLava = (isFloorCrack && r % 2 === 0) || isWallVein;
+
+      const inCol = isLava ? (isFloorCrack ? lavaCore : lavaHot) : (r + s) % 2 === 0 ? darkRock : warmRock;
+      const inEm = isLava ? (isFloorCrack ? 0.92 : 0.78) : 0.0;
+      const inTile = isLava ? TEX.BIOLUM_MEMBRANE : TEX.BASALT;
+
+      // Inner cavern surface (winding facing inward toward the camera)
+      mb.quad(inA[s], inB[s], inB[sn], inA[sn], inCol, inEm, 0, 0, 0, 0, inTile);
+      // Outer rugged volcanic ridge shell (winding facing outward)
+      mb.quad(outA[sn], outB[sn], outB[s], outA[s], outerRock, 0, 0, 0, 0, 0, TEX.BASALT);
+    }
+
+    // Hanging volcanic stalactites along upper crown (kept high above the camera path)
+    if (r >= 1 && r <= rings - 2) {
+      const fr = frames[r];
+      for (const sideS of [2, 3, 4]) {
+        if ((r + sideS) % 2 !== 0) continue;
+        const basePt = inA[sideS];
+        const tipPt = [
+          basePt[0] - fr.up[0] * 1.9,
+          basePt[1] - fr.up[1] * 1.9,
+          basePt[2] - fr.up[2] * 1.9,
+        ];
+        mb.addCylinder(basePt, tipPt, 0.95, 0.14, 5, warmRock, 0, 0, 0, TEX.BASALT);
+      }
+
+      // Grounding volcanic buttress columns dropping from tunnel underside into the seafloor
+      if (r % 2 === 0) {
+        for (const sideSign of [-1, 1]) {
+          const bx = fr.center[0] + fr.right[0] * (sideSign * 7.2);
+          const bz = fr.center[2] + fr.right[2] * (sideSign * 7.2);
+          const topY = fr.center[1] - 6.8;
+          const botY = terrainHeightAt(bx, bz) - 3.5;
+          if (topY > botY + 1.0) {
+            mb.addCylinder([bx, botY, bz], [bx, topY, bz], 4.2, 3.0, 6, outerRock, 0, 0, 0, TEX.BASALT);
+          }
+        }
+      }
+    }
+  }
+
+  // Cap entry (r = 0) and exit (r = rings) portal rims so the rock walls look thick & solid
+  for (let s = 0; s < sides; s++) {
+    const sn = (s + 1) % sides;
+    mb.quad(outerRings[0][s], innerRings[0][s], innerRings[0][sn], outerRings[0][sn], warmRock, 0, 0, 0, 0, 0, TEX.BASALT);
+    mb.quad(innerRings[rings][s], outerRings[rings][s], outerRings[rings][sn], innerRings[rings][sn], warmRock, 0, 0, 0, 0, 0, TEX.BASALT);
+  }
+
+  return mb.build();
+}
+
+// ---- 21. CHOPPY VOLCANIC LOBSTER (Articulated carapace, big snapping claws, legs & antennae) ----
+
+export function buildLobsterMesh() {
+  const mb = new MeshBuilder(TEX.CORAL_POLYP, 0.85);
+  const shell = [0.88, 0.22, 0.12];
+  const shellDark = [0.64, 0.14, 0.10];
+  const accent = [0.98, 0.56, 0.18];
+
+  // Segmented carapace & curled lobster tail (+Z head -> -Z tail fan)
+  mb.loftRings(
+    [
+      { z: 1.22, y: 0.08, rx: 0.14, ry: 0.12, color: accent, anim: 0.04, noseTip: 0.34 },
+      { z: 0.65, y: 0.14, rx: 0.42, ry: 0.30, color: shell, anim: 0.06 },
+      { z: -0.08, y: 0.12, rx: 0.38, ry: 0.26, color: shellDark, anim: 0.12 },
+      { z: -0.68, y: 0.06, rx: 0.30, ry: 0.20, color: shell, anim: 0.26 },
+      { z: -1.18, y: -0.02, rx: 0.22, ry: 0.14, color: shellDark, anim: 0.48 },
+      { z: -1.55, y: -0.08, rx: 0.14, ry: 0.08, color: accent, anim: 0.72, tailTip: 0.14 },
+    ],
+    6,
+    true,
+    TEX.CORAL_POLYP
+  );
+
+  // Broad fan tail flippers
+  for (const s of [-1, 0, 1]) {
+    mb.doubleSidedTri(
+      [0, -0.06, -1.48],
+      [s * 0.48 - 0.16, -0.14, -2.05],
+      [s * 0.48 + 0.16, -0.14, -2.05],
+      accent,
+      0,
+      0.65,
+      1.0,
+      1.0
+    );
+  }
+
+  // Two chunky forward-reaching articulated pincer claws!
+  for (const side of [-1, 1]) {
+    const shoulder = [side * 0.34, 0.04, 0.78];
+    const elbow = [side * 0.78, 0.06, 1.28];
+    const wrist = [side * 0.62, 0.10, 1.85];
+    mb.addCylinder(shoulder, elbow, 0.11, 0.10, 5, shellDark, 0, 0.08, 0.22);
+    mb.addCylinder(elbow, wrist, 0.11, 0.16, 5, shell, 0, 0.22, 0.45);
+    // Crusher/pincer claw palm & snapping jaws
+    mb.addIcoBlob([side * 0.56, 0.12, 2.08], 0.22, 0.16, 0.32, shell, 0, 0.55);
+    mb.addCylinder([side * 0.50, 0.12, 2.24], [side * 0.34, 0.14, 2.66], 0.09, 0.03, 4, accent, 0, 0.60, 0.92);
+    mb.addCylinder([side * 0.64, 0.10, 2.24], [side * 0.54, 0.08, 2.62], 0.08, 0.03, 4, shellDark, 0, 0.60, 0.92);
+
+    // 3 jointed walking legs per side
+    for (let l = 0; l < 3; l++) {
+      const lz = 0.35 - l * 0.44;
+      const hip = [side * 0.36, -0.04, lz];
+      const knee = [side * 0.84, 0.04, lz - 0.08];
+      const foot = [side * 1.05, -0.44, lz - 0.18];
+      mb.addCylinder(hip, knee, 0.06, 0.05, 4, shellDark, 0, 0.12, 0.38);
+      mb.addCylinder(knee, foot, 0.05, 0.025, 4, accent, 0, 0.38, 0.72);
+    }
+
+    // Long dramatic swept-back crimson antennae + bright eyes
+    mb.addCylinder([side * 0.14, 0.16, 1.18], [side * 0.95, 0.68, -0.45], 0.03, 0.012, 4, accent, 0.18, 0.1, 0.95);
+    mb.addIcoBlob([side * 0.18, 0.24, 1.15], 0.06, 0.06, 0.06, [0.98, 0.90, 0.28], 0.55, 0.04, TEX.GRAIN_CLEAN);
+  }
+
+  return mb.build();
+}
+
+// ---- 22. CHOPPY VOLCANIC ROCK CRAB (Wide armored carapace, snapping pincers & 6 splayed legs) ----
+
+export function buildCrabMesh() {
+  const mb = new MeshBuilder(TEX.CORAL_POLYP, 0.9);
+  const shell = [0.94, 0.34, 0.16];
+  const shellRim = [0.68, 0.18, 0.12];
+  const clawCol = [1.0, 0.62, 0.22];
+
+  // Wide flattened armored carapace
+  mb.addIcoBlob([0, 0.18, 0], 0.95, 0.38, 0.72, shell, 0, 0.06, TEX.CORAL_POLYP);
+  mb.addIcoBlob([0, 0.06, -0.06], 0.86, 0.22, 0.64, shellRim, 0, 0.06, TEX.SPONGE_PORES);
+
+  for (const side of [-1, 1]) {
+    // Raised stalked eyes
+    mb.addCylinder([side * 0.26, 0.36, 0.52], [side * 0.30, 0.62, 0.62], 0.05, 0.04, 4, shellRim, 0, 0.06, 0.14);
+    mb.addIcoBlob([side * 0.30, 0.66, 0.64], 0.075, 0.075, 0.075, [0.98, 0.94, 0.34], 0.55, 0.14, TEX.GRAIN_CLEAN);
+
+    // Big curved snapping front claws
+    mb.addCylinder([side * 0.68, 0.10, 0.44], [side * 1.12, 0.16, 0.92], 0.13, 0.12, 5, shellRim, 0, 0.12, 0.35);
+    mb.addIcoBlob([side * 0.88, 0.22, 1.18], 0.26, 0.20, 0.28, clawCol, 0, 0.48);
+    mb.addCylinder([side * 0.76, 0.24, 1.30], [side * 0.38, 0.26, 1.46], 0.09, 0.03, 4, clawCol, 0, 0.55, 0.90);
+    mb.addCylinder([side * 0.82, 0.14, 1.30], [side * 0.44, 0.14, 1.44], 0.08, 0.03, 4, shellRim, 0, 0.55, 0.90);
+
+    // 3 splayed scuttling legs per side
+    for (let l = 0; l < 3; l++) {
+      const lz = 0.22 - l * 0.34;
+      const hip = [side * 0.82, 0.04, lz];
+      const knee = [side * 1.42, 0.24, lz - 0.06];
+      const foot = [side * 1.72, -0.36, lz - 0.14];
+      mb.addCylinder(hip, knee, 0.08, 0.06, 4, shellRim, 0, 0.14, 0.48);
+      mb.addCylinder(knee, foot, 0.06, 0.025, 4, clawCol, 0, 0.48, 0.88);
+    }
+  }
+
+  return mb.build();
+}
+
+// ---- 23. CRUNCHY SPIKY SEA URCHIN (Obsidian test bristling with glowing spines) ----
+
+export function buildSeaUrchinMesh(bodyCol = [0.16, 0.08, 0.24], tipCol = [1.0, 0.32, 0.58]) {
+  const mb = new MeshBuilder(TEX.BASALT, 0.8);
+  const midCol = [lerp(bodyCol[0], tipCol[0], 0.38), lerp(bodyCol[1], tipCol[1], 0.38), lerp(bodyCol[2], tipCol[2], 0.38)];
+
+  // Flattened spherical obsidian shell (test)
+  mb.addIcoBlob([0, 0.32, 0], 0.62, 0.44, 0.62, bodyCol, 0.12, 0.06, TEX.BASALT);
+
+  // 28 sharp radiating volcanic spines distributed cleanly across upper dome & equator (golden angle)
+  const count = 28;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count;
+    const yDir = lerp(0.06, 0.99, t); // mostly upper hemisphere & outward rim
+    const rHoriz = Math.sqrt(Math.max(0, 1 - yDir * yDir));
+    const theta = i * golden;
+    const dx = Math.cos(theta) * rHoriz;
+    const dz = Math.sin(theta) * rHoriz;
+
+    const spineLen = 1.25 + (i % 3) * 0.28;
+    const base = [dx * 0.46, 0.30 + yDir * 0.32, dz * 0.46];
+    const mid = [dx * (0.46 + spineLen * 0.65), 0.30 + yDir * (0.32 + spineLen * 0.65), dz * (0.46 + spineLen * 0.65)];
+    const tip = [dx * (0.46 + spineLen), 0.30 + yDir * (0.32 + spineLen), dz * (0.46 + spineLen)];
+
+    mb.addCylinder(base, mid, 0.085, 0.042, 4, midCol, 0.20, 0.08, 0.58, TEX.BASALT);
+    mb.addCylinder(mid, tip, 0.042, 0.010, 4, tipCol, 0.88, 0.58, 1.0, TEX.BIOLUM_MEMBRANE);
+  }
+
+  return mb.build();
+}
+
 export function buildGodRayMesh() {
   const sides = 6;
   const data = [];
