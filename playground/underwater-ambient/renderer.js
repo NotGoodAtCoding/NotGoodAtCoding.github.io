@@ -65,6 +65,7 @@ uniform float uAnimPhase;
 uniform float uAnimFreq;
 uniform float uAnimAmp;
 uniform float uVertexSnap;
+uniform vec2 uChromaOffset;
 
 out vec3 vWorldPos;
 out vec3 vNormal;
@@ -78,16 +79,16 @@ void main() {
   vec3 p = aPos;
 
   if (uAnimMode == 1) {
-    // Lateral swim wave (fish, eels, sharks, baitball, lanternfish)
-    float wave = sin(uTime * uAnimFreq + uAnimPhase - p.z * 1.45);
+    // Lateral swim wave propagating head (+Z) -> tail (-Z) (fish, eels, sharks, baitball, lanternfish)
+    float wave = sin(uTime * uAnimFreq + uAnimPhase + p.z * 1.45);
     p.x += wave * uAnimAmp * aAnim;
   } else if (uAnimMode == 2) {
-    // Vertical wing / flipper undulation (manta rays, eagle rays, sea turtles)
-    float wave = sin(uTime * uAnimFreq + uAnimPhase - abs(p.x) * 1.15 - p.z * 0.35);
+    // Vertical wing / flipper undulation propagating body -> wingtip and leading (+Z) -> trailing (-Z)
+    float wave = sin(uTime * uAnimFreq + uAnimPhase - abs(p.x) * 1.15 + p.z * 0.35);
     p.y += wave * uAnimAmp * aAnim;
   } else if (uAnimMode == 3) {
-    // Vertical whale / dolphin tail sweep
-    float wave = sin(uTime * uAnimFreq + uAnimPhase - p.z * 0.52);
+    // Vertical whale / dolphin tail sweep propagating head (+Z) -> tail (-Z)
+    float wave = sin(uTime * uAnimFreq + uAnimPhase + p.z * 0.52);
     p.y += wave * uAnimAmp * aAnim;
   } else if (uAnimMode == 4) {
     // Bioluminescent jellyfish / octopus / nautilus pulse + waving tentacles
@@ -118,6 +119,11 @@ void main() {
     vec2 ndc = clip.xy / clip.w;
     ndc = floor(ndc * uVertexSnap + 0.5) / uVertexSnap;
     clip.xy = ndc * clip.w;
+  }
+
+  // Selective slight chromatic aberration RGB shift (non-zero only for fastest moving fish)
+  if (clip.w > 0.1) {
+    clip.xy += uChromaOffset * clip.w;
   }
 
   gl_Position = clip;
@@ -443,6 +449,7 @@ export class PS2UnderwaterRenderer {
       uFogDensity: gl.getUniformLocation(this.sceneProg, 'uFogDensity'),
       uCausticStrength: gl.getUniformLocation(this.sceneProg, 'uCausticStrength'),
       uColorTint: gl.getUniformLocation(this.sceneProg, 'uColorTint'),
+      uChromaOffset: gl.getUniformLocation(this.sceneProg, 'uChromaOffset'),
     };
 
     this.godRayProg = createProgram(gl, GODRAY_VS, GODRAY_FS);
@@ -640,6 +647,8 @@ export class PS2UnderwaterRenderer {
 
     const snap = this.retroMode === 'ps1' ? 115.0 : this.retroMode === 'ps2' ? 235.0 : 0.0;
     gl.uniform1f(this.sceneLocs.uVertexSnap, snap);
+    gl.uniform2f(this.sceneLocs.uChromaOffset, 0.0, 0.0);
+    gl.depthFunc(gl.LEQUAL);
 
     let lastVao = null;
     for (let i = 0; i < drawables.length; i++) {
@@ -657,7 +666,49 @@ export class PS2UnderwaterRenderer {
       gl.uniform1f(this.sceneLocs.uAnimFreq, d.animFreq || 2.0);
       gl.uniform1f(this.sceneLocs.uAnimAmp, d.animAmp || 0.25);
       gl.uniform3fv(this.sceneLocs.uColorTint, d.tint || [1, 1, 1]);
-      gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
+
+      if (d.chroma && d.chroma > 0.01) {
+        // Project the fast fish's 3D swim direction into screen space for motion-aligned RGB split
+        const vx = d.velDir ? d.velDir[0] : 1;
+        const vy = d.velDir ? d.velDir[1] : 0;
+        const vz = d.velDir ? d.velDir[2] : 0;
+        const sx = viewProj[0] * vx + viewProj[4] * vy + viewProj[8] * vz;
+        const sy = viewProj[1] * vx + viewProj[5] * vy + viewProj[9] * vz;
+        const slen = Math.hypot(sx, sy);
+        const dirX = slen > 0.001 ? sx / slen : 1.0;
+        const dirY = slen > 0.001 ? sy / slen : 0.0;
+        // Subtle ~1.8-2.4 PS2 pixel NDC chromatic split along swim axis
+        const mag = 0.0056 * d.chroma;
+        const offX = dirX * mag;
+        const offY = dirY * mag;
+
+        // 1. Center Green pass writes depth cleanly
+        gl.colorMask(false, true, false, true);
+        gl.depthMask(true);
+        gl.uniform2f(this.sceneLocs.uChromaOffset, 0.0, 0.0);
+        gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
+
+        // 2. Leading Red & Trailing Blue passes test depth with tiny polygon bias (no self-z-fighting)
+        gl.depthMask(false);
+        gl.enable(gl.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(-1.0, -2.0);
+
+        gl.colorMask(true, false, false, false);
+        gl.uniform2f(this.sceneLocs.uChromaOffset, offX, offY);
+        gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
+
+        gl.colorMask(false, false, true, false);
+        gl.uniform2f(this.sceneLocs.uChromaOffset, -offX, -offY);
+        gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
+
+        // Restore standard state for remaining drawables
+        gl.disable(gl.POLYGON_OFFSET_FILL);
+        gl.colorMask(true, true, true, true);
+        gl.depthMask(true);
+        gl.uniform2f(this.sceneLocs.uChromaOffset, 0.0, 0.0);
+      } else {
+        gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
+      }
     }
 
     // 3. Additive volumetric sun god-rays

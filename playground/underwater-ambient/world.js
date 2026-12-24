@@ -14,11 +14,13 @@ import {
   buildBrainCoralMesh,
   buildCoralArchMesh,
   buildCoralTowerMesh,
+  buildCrabMesh,
   buildDolphinMesh,
   buildEelMesh,
   buildJellyfishMesh,
   buildKelpStalkMesh,
   buildLanternfishMesh,
+  buildLobsterMesh,
   buildMantaRayMesh,
   buildNautilusMesh,
   buildOctopusMesh,
@@ -28,6 +30,7 @@ import {
   buildSeagrassClumpMesh,
   buildSeahorseMesh,
   buildSeaTurtleMesh,
+  buildSeaUrchinMesh,
   buildSharkMesh,
   buildShipwreckMesh,
   buildSquidMesh,
@@ -38,6 +41,7 @@ import {
   buildTubeWormClusterMesh,
   buildTunaMesh,
   buildVentSpireMesh,
+  buildVolcanicTunnelMesh,
   buildWhaleMesh,
   buildWreckDebrisMesh,
 } from './geometry.js';
@@ -51,6 +55,7 @@ import {
   mat4Identity,
   mat4TRS,
   smoothstep,
+  v3Cross,
   v3Dist,
   v3Norm,
   v3Sub,
@@ -63,6 +68,15 @@ export const WRECK_SITE = {
   z: -70,
   uApproach: 0.624,
   radius: 66,
+};
+
+// Ascending volcanic lava-tube tunnel linking the Deep Ocean trench back up to the Coral Reef
+export const TUNNEL_SITE = {
+  uStart: 0.935,
+  uSpan: 0.082,
+  uApproach: 0.924,
+  uMid: 0.976,
+  radius: 34,
 };
 
 export const BIOMES = [
@@ -149,8 +163,12 @@ export const BIOMES = [
 ];
 
 export const SPECIES_META = {
-  shipwreck:   { label: 'Steel Wreck',  motif: 'Industrial Metal', color: '#f97316', radius: 62 },
-  reefFish:    { label: 'Reef Fish',    motif: 'Twinkly Chimes',   color: '#fbbf24', radius: 34 },
+  shipwreck:       { label: 'Steel Wreck',     motif: 'Industrial Metal',  color: '#f97316', radius: 62 },
+  volcanicAnemone: { label: 'Lava Anemones',   motif: 'Gooey Acid Pad',    color: '#fb7185', radius: 32 },
+  lobster:         { label: 'Volcanic Lobsters', motif: 'Choppy Claw Perc', color: '#f97316', radius: 30 },
+  crab:            { label: 'Magma Crabs',     motif: 'Snappy Shell Chop', color: '#fb923c', radius: 30 },
+  seaUrchin:       { label: 'Sea Urchins',     motif: 'Crunchy Breakcore', color: '#e879f9', radius: 30 },
+  reefFish:        { label: 'Reef Fish',       motif: 'Twinkly Chimes',    color: '#fbbf24', radius: 34 },
   seahorse:    { label: 'Seahorses',    motif: 'Sparkle Synth',    color: '#fb923c', radius: 34 },
   seaTurtle:   { label: 'Sea Turtles',  motif: 'Warm Rhodes Pad',  color: '#34d399', radius: 42 },
   octopus:     { label: 'Octopuses',    motif: 'Rolling Toms',     color: '#f87171', radius: 40 },
@@ -163,7 +181,7 @@ export const SPECIES_META = {
   shark:       { label: 'Sharks',       motif: 'Amen Chop Push',   color: '#93c5fd', radius: 54 },
   whale:       { label: 'Whales',       motif: 'Deep Vocal Drone', color: '#818cf8', radius: 86 },
   lanternfish: { label: 'Lanternfish',  motif: 'Biolum Twinkles',  color: '#67e8f9', radius: 38 },
-  jellyfish:   { label: 'Jellyfish',    motif: 'Glass Bell Arp',   color: '#e879f9', radius: 44 },
+  jellyfish:   { label: 'Jellyfish',    motif: 'Electric Jelly',   color: '#e879f9', radius: 44 },
   anglerfish:  { label: 'Anglerfish',   motif: 'Abyssal Reese',    color: '#22d3ee', radius: 46 },
   squid:       { label: 'Deep Squid',   motif: 'Dub Tape Chords',  color: '#f472b6', radius: 46 },
 };
@@ -247,31 +265,31 @@ export function terrainTileAt(x, y, z) {
 }
 
 export function buildTourSpline() {
-  // Lower, closer, more immersive altitude through Reef & Kelp coral gardens and arches!
+  // Scenic, slightly pulled-back altitude gliding smoothly above coral gardens, kelp, open ocean & trench
   const pts = [
     // Reef entry -> Coral Reef heart -> Reef exit
-    [76, -10.8, -72],
-    [104, -8.8, -34],
-    [108, -8.4, 8],
-    [98, -9.8, 48],
+    [76, -8.4, -72],
+    [104, -6.4, -34],
+    [108, -6.0, 8],
+    [98, -7.4, 48],
 
     // Kelp Forest entry -> Kelp cathedral -> Kelp exit
-    [70, -13.6, 82],
-    [28, -15.6, 105],
-    [-16, -16.2, 108],
-    [-60, -18.0, 90],
+    [70, -11.2, 82],
+    [28, -13.2, 105],
+    [-16, -13.8, 108],
+    [-60, -15.8, 90],
 
     // Open Ocean drop-off -> Pelagic blue expanse
-    [-92, -22.2, 52],
-    [-108, -25.5, 8],
-    [-106, -27.0, -36],
-    [-86, -31.5, -74],
+    [-92, -20.0, 52],
+    [-108, -23.5, 8],
+    [-106, -25.2, -36],
+    [-86, -29.8, -74],
 
     // Deep Ocean trench descent -> Abyssal hydrothermal floor -> Canyon ascent
-    [-50, -39.5, -98],
-    [-8, -43.5, -108],
-    [36, -40.0, -102],
-    [66, -24.5, -88],
+    [-50, -37.2, -98],
+    [-8, -41.0, -108],
+    [36, -37.5, -102],
+    [66, -22.2, -88],
   ];
   return new ClosedSpline3D(pts);
 }
@@ -351,6 +369,7 @@ export class UnderwaterWorld {
       towerOcean: up(buildCoralTowerMesh([0.16, 0.26, 0.44], [0.28, 0.44, 0.66])),
       shipwreck: up(buildShipwreckMesh()),
       wreckDebris: up(buildWreckDebrisMesh()),
+      volcanicTunnel: up(buildVolcanicTunnelMesh(this.spline, terrainHeightAt, TUNNEL_SITE.uStart, TUNNEL_SITE.uSpan)),
 
       // Lush Corals, Sponges, Fans, Anemones, Seagrass, Kelp, Vents
       coralPink: up(buildStaghornCoralMesh([0.96, 0.42, 0.58], 11)),
@@ -368,6 +387,8 @@ export class UnderwaterWorld {
       anemoneReef: up(buildAnemoneMesh([0.74, 0.32, 0.48], [0.98, 0.64, 0.78], 0.14)),
       anemoneMint: up(buildAnemoneMesh([0.26, 0.56, 0.48], [0.46, 0.96, 0.78], 0.18)),
       anemoneDeep: up(buildAnemoneMesh([0.16, 0.16, 0.32], [0.42, 0.94, 1.0], 0.92)),
+      anemoneVolcanic: up(buildAnemoneMesh([0.48, 0.12, 0.24], [1.0, 0.44, 0.58], 0.92)),
+      anemoneMagma: up(buildAnemoneMesh([0.52, 0.18, 0.08], [1.0, 0.68, 0.22], 0.92)),
       seagrass: up(buildSeagrassClumpMesh()),
       starfishOrange: up(buildStarfishMesh([0.98, 0.46, 0.20])),
       starfishBlue: up(buildStarfishMesh([0.24, 0.64, 0.96])),
@@ -377,8 +398,10 @@ export class UnderwaterWorld {
       tubeWorms: up(buildTubeWormClusterMesh()),
       biolumCyan: up(buildBiolumCoralMesh([0.28, 0.96, 1.0])),
       biolumViolet: up(buildBiolumCoralMesh([0.86, 0.42, 1.0])),
+      urchinMagenta: up(buildSeaUrchinMesh([0.14, 0.06, 0.22], [1.0, 0.30, 0.62])),
+      urchinEmber: up(buildSeaUrchinMesh([0.16, 0.08, 0.10], [1.0, 0.54, 0.16])),
 
-      // Creatures (14 distinct species!)
+      // Creatures (17 distinct species!)
       fishYellow: up(buildReefFishMesh([0.98, 0.82, 0.18], [0.98, 0.94, 0.55], [0.18, 0.20, 0.26])),
       fishCyan: up(buildReefFishMesh([0.20, 0.74, 0.98], [0.98, 0.86, 0.24], [0.12, 0.28, 0.58])),
       fishCoral: up(buildReefFishMesh([0.98, 0.44, 0.24], [0.98, 0.95, 0.88], [0.98, 0.95, 0.88])),
@@ -405,6 +428,8 @@ export class UnderwaterWorld {
       jellyMagenta: up(buildJellyfishMesh([0.74, 0.32, 0.92], [1.0, 0.46, 0.88])),
       angler: up(buildAnglerfishMesh()),
       squid: up(buildSquidMesh([0.36, 0.16, 0.46], [1.0, 0.48, 0.78])),
+      lobster: up(buildLobsterMesh()),
+      crab: up(buildCrabMesh()),
     };
   }
 
@@ -437,16 +462,24 @@ export class UnderwaterWorld {
       }
     };
 
-    // Helper: place grand natural archways straddling directly over the camera spline!
+    // Helper: place grand natural archways straddling directly over the camera spline
+    // Automatically adapts arch height & span so the camera always glides cleanly through the open center!
     const placeArchOverPath = (u, mesh, scale = [1.1, 1.05, 1.1]) => {
       const p = this.spline.eval(u);
       const tan = this.spline.tangent(u);
       const floorY = terrainHeightAt(p[0], p[2]);
+      const camHeightAboveFloor = Math.max(4.0, p[1] - floorY);
+      // Local arch inner keystone underside sits at y ≈ 10.65 (minus 0.8 base sink).
+      // Enforce >= 6.4 units of vertical headroom above camera so the camera never clips any keystone!
+      const minScaleY = (camHeightAboveFloor + 6.4 + 0.8) / 10.4;
+      const sy = Math.max(scale[1], minScaleY);
+      const sx = Math.max(scale[0], sy * 0.92, 1.25);
+      const sz = Math.max(scale[2], 1.1);
       // Arch spans along local X, so align local Z with path tangent!
       const yaw = Math.atan2(tan[0], tan[2]);
       props.push({
         mesh,
-        model: mat4TRS([p[0], floorY - 0.8, p[2]], yaw, scale),
+        model: mat4TRS([p[0], floorY - 0.8, p[2]], yaw, [sx, sy, sz]),
         animMode: 0,
         cull: true,
       });
@@ -457,8 +490,8 @@ export class UnderwaterWorld {
     placeArchOverPath(0.145, this.meshes.archReef, [1.22, 1.12, 1.15]);
     placeArchOverPath(0.215, this.meshes.archReef, [1.05, 1.02, 1.08]);
 
-    // Sculpted Coral Pillar Towers framing both sides closely
-    placeAlongBiome(0.01, 0.25, 22, 6.2, 24.0, (x, y, z, _, i) => {
+    // Sculpted Coral Pillar Towers framing both sides
+    placeAlongBiome(0.01, 0.25, 22, 9.2, 28.0, (x, y, z, _, i) => {
       const sc = lerp(0.85, 1.55, rng());
       props.push({
         mesh: i % 2 === 0 ? this.meshes.towerCoralA : this.meshes.towerCoralB,
@@ -468,7 +501,7 @@ export class UnderwaterWorld {
       });
     });
 
-    // Dense coral beds right up close to the camera corridor!
+    // Lush coral beds framing the scenic corridor with comfortable breathing room
     const reefCorals = [
       this.meshes.coralPink,
       this.meshes.coralOrange,
@@ -478,7 +511,7 @@ export class UnderwaterWorld {
       this.meshes.coralTableMint,
       this.meshes.coralBrain,
     ];
-    placeAlongBiome(0.005, 0.255, 108, 2.8, 30.0, (x, y, z) => {
+    placeAlongBiome(0.005, 0.255, 108, 5.2, 34.0, (x, y, z) => {
       const mesh = reefCorals[Math.floor(rng() * reefCorals.length)];
       const sc = lerp(0.95, 2.45, rng());
       props.push({
@@ -490,7 +523,7 @@ export class UnderwaterWorld {
     });
 
     // Barrel sponges & sea fans & swaying anemones & starfish & seagrass carpet!
-    placeAlongBiome(0.01, 0.25, 36, 3.0, 22.0, (x, y, z, _, i) => {
+    placeAlongBiome(0.01, 0.25, 36, 5.2, 26.0, (x, y, z, _, i) => {
       const sc = lerp(0.8, 1.65, rng());
       props.push({
         mesh: i % 2 === 0 ? this.meshes.spongeAmber : this.meshes.spongeMagenta,
@@ -501,7 +534,7 @@ export class UnderwaterWorld {
     });
 
     const reefFans = [this.meshes.seaFanRed, this.meshes.seaFanGold, this.meshes.seaFanTeal];
-    placeAlongBiome(0.01, 0.25, 42, 2.5, 20.0, (x, y, z, _, i) => {
+    placeAlongBiome(0.01, 0.25, 42, 4.8, 24.0, (x, y, z, _, i) => {
       const sc = lerp(0.9, 1.85, rng());
       props.push({
         mesh: reefFans[i % reefFans.length],
@@ -511,7 +544,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.01, 0.25, 40, 2.2, 18.0, (x, y, z, _, i) => {
+    placeAlongBiome(0.01, 0.25, 40, 4.4, 22.0, (x, y, z, _, i) => {
       const sc = lerp(0.75, 1.45, rng());
       props.push({
         mesh: i % 2 === 0 ? this.meshes.anemoneReef : this.meshes.anemoneMint,
@@ -521,7 +554,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.005, 0.255, 76, 1.0, 24.0, (x, y, z) => {
+    placeAlongBiome(0.005, 0.255, 76, 3.0, 26.0, (x, y, z) => {
       const sc = lerp(0.85, 1.75, rng());
       props.push({
         mesh: this.meshes.seagrass,
@@ -531,7 +564,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.02, 0.24, 24, 1.2, 14.0, (x, y, z, _, i) => {
+    placeAlongBiome(0.02, 0.24, 24, 2.5, 18.0, (x, y, z, _, i) => {
       const sc = lerp(0.65, 1.25, rng());
       props.push({
         mesh: i % 2 === 0 ? this.meshes.starfishOrange : this.meshes.starfishBlue,
@@ -545,7 +578,7 @@ export class UnderwaterWorld {
     placeArchOverPath(0.33, this.meshes.archKelp, [1.35, 1.35, 1.3]);
     placeArchOverPath(0.44, this.meshes.archKelp, [1.45, 1.4, 1.35]);
 
-    placeAlongBiome(0.24, 0.51, 155, 4.4, 28.0, (x, y, z) => {
+    placeAlongBiome(0.24, 0.51, 155, 6.8, 32.0, (x, y, z) => {
       const scXZ = lerp(0.95, 1.55, rng());
       const scY = lerp(1.0, 1.85, rng());
       props.push({
@@ -556,7 +589,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.25, 0.50, 62, 1.5, 22.0, (x, y, z) => {
+    placeAlongBiome(0.25, 0.50, 62, 3.5, 25.0, (x, y, z) => {
       const sc = lerp(1.1, 2.0, rng());
       props.push({
         mesh: this.meshes.seagrass,
@@ -566,7 +599,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.26, 0.49, 28, 3.2, 20.0, (x, y, z, _, i) => {
+    placeAlongBiome(0.26, 0.49, 28, 5.4, 24.0, (x, y, z, _, i) => {
       const sc = lerp(1.0, 1.8, rng());
       props.push({
         mesh: i % 2 === 0 ? this.meshes.seaFanTeal : this.meshes.anemoneMint,
@@ -580,9 +613,9 @@ export class UnderwaterWorld {
     for (let i = 0; i < 14; i++) {
       const u = lerp(0.51, 0.74, (i + 0.3) / 14);
       const center = this.spline.eval(u);
-      const x = center[0] + lerp(-22, 22, rng());
-      const z = center[2] + lerp(-22, 22, rng());
-      const y = center[1] + lerp(7.5, 15.0, rng());
+      const x = center[0] + lerp(-24, 24, rng());
+      const z = center[2] + lerp(-24, 24, rng());
+      const y = center[1] + lerp(9.5, 17.0, rng());
       const sc = lerp(1.1, 2.1, rng());
       props.push({
         mesh: this.meshes.sargassum,
@@ -592,7 +625,7 @@ export class UnderwaterWorld {
       });
     }
 
-    placeAlongBiome(0.52, 0.74, 12, 16.0, 42.0, (x, y, z) => {
+    placeAlongBiome(0.52, 0.74, 12, 18.0, 44.0, (x, y, z) => {
       const sc = lerp(2.2, 3.8, rng());
       props.push({
         mesh: this.meshes.towerOcean,
@@ -650,7 +683,7 @@ export class UnderwaterWorld {
     placeArchOverPath(0.81, this.meshes.archDeep, [1.55, 1.5, 1.4]);
     placeArchOverPath(0.89, this.meshes.archDeep, [1.65, 1.6, 1.5]);
 
-    placeAlongBiome(0.75, 0.96, 26, 7.2, 30.0, (x, y, z) => {
+    placeAlongBiome(0.75, 0.96, 26, 9.2, 34.0, (x, y, z) => {
       const sc = lerp(1.15, 2.35, rng());
       props.push({
         mesh: this.meshes.vent,
@@ -660,7 +693,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.75, 0.96, 44, 4.0, 26.0, (x, y, z) => {
+    placeAlongBiome(0.75, 0.96, 44, 6.2, 28.0, (x, y, z) => {
       const sc = lerp(0.95, 1.85, rng());
       props.push({
         mesh: this.meshes.tubeWorms,
@@ -670,7 +703,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.74, 0.97, 68, 3.8, 28.0, (x, y, z, _, i) => {
+    placeAlongBiome(0.74, 0.97, 68, 6.0, 30.0, (x, y, z, _, i) => {
       const sc = lerp(0.95, 2.1, rng());
       props.push({
         mesh: i % 2 === 0 ? this.meshes.biolumCyan : this.meshes.biolumViolet,
@@ -680,7 +713,7 @@ export class UnderwaterWorld {
       });
     });
 
-    placeAlongBiome(0.76, 0.96, 32, 3.2, 22.0, (x, y, z) => {
+    placeAlongBiome(0.76, 0.96, 32, 5.2, 26.0, (x, y, z) => {
       const sc = lerp(0.9, 1.65, rng());
       props.push({
         mesh: this.meshes.anemoneDeep,
@@ -689,6 +722,74 @@ export class UnderwaterWorld {
         cull: true,
       });
     });
+
+    // ---- 5. VOLCANIC TUNNEL (Deep Ocean -> Coral Reef ascending lava tube!) ----
+    props.push({
+      mesh: this.meshes.volcanicTunnel,
+      model: mat4Identity(),
+      animMode: 0,
+      cull: false,
+      alwaysDraw: true,
+    });
+
+    this.volcanicAnemonePos = [];
+    this.seaUrchinPos = [];
+
+    const tunnelFrame = (f) => {
+      const u = (TUNNEL_SITE.uStart + f * TUNNEL_SITE.uSpan) % 1;
+      const center = this.spline.eval(u);
+      const fwd = this.spline.tangent(u);
+      let right = v3Cross(fwd, [0, 1, 0]);
+      right = Math.hypot(right[0], right[1], right[2]) < 1e-4 ? [1, 0, 0] : v3Norm(right);
+      const up = v3Norm(v3Cross(right, fwd));
+      return { center, fwd, right, up, u };
+    };
+
+    // 22 Soft, glowing volcanic gooey anemones lining the tunnel floor & lower basalt shelves
+    for (let i = 0; i < 22; i++) {
+      const f = lerp(0.06, 0.94, (i + 0.35) / 22);
+      const fr = tunnelFrame(f);
+      // Place along lower left/right walls & floor edges (angles -155° to -25°)
+      const side = i % 2 === 0 ? -1 : 1;
+      const ang = -Math.PI * 0.5 + side * lerp(0.28, 1.15, rng());
+      const rx = 8.6;
+      const ry = 6.9;
+      const px = fr.center[0] + fr.right[0] * (Math.cos(ang) * rx) + fr.up[0] * (Math.sin(ang) * ry);
+      const py = fr.center[1] + fr.right[1] * (Math.cos(ang) * rx) + fr.up[1] * (Math.sin(ang) * ry);
+      const pz = fr.center[2] + fr.right[2] * (Math.cos(ang) * rx) + fr.up[2] * (Math.sin(ang) * ry);
+      const sc = lerp(1.05, 1.85, rng());
+      props.push({
+        mesh: i % 2 === 0 ? this.meshes.anemoneVolcanic : this.meshes.anemoneMagma,
+        model: mat4TRS([px, py - 0.2, pz], rng() * Math.PI * 2, [sc, sc, sc]),
+        animMode: 5,
+        cull: true,
+      });
+      this.volcanicAnemonePos.push([px, py, pz]);
+    }
+
+    // 24 Crunchy spiky glowing sea urchins bristling along the volcanic tunnel floor & side walls
+    for (let i = 0; i < 24; i++) {
+      const f = lerp(0.07, 0.93, (i + 0.5) / 24);
+      const fr = tunnelFrame(f);
+      const side = i % 2 === 0 ? 1 : -1;
+      const ang = -Math.PI * 0.5 + side * lerp(0.45, 1.38, rng());
+      const rx = 8.9;
+      const ry = 7.1;
+      const px = fr.center[0] + fr.right[0] * (Math.cos(ang) * rx) + fr.up[0] * (Math.sin(ang) * ry);
+      const py = fr.center[1] + fr.right[1] * (Math.cos(ang) * rx) + fr.up[1] * (Math.sin(ang) * ry);
+      const pz = fr.center[2] + fr.right[2] * (Math.cos(ang) * rx) + fr.up[2] * (Math.sin(ang) * ry);
+      const sc = lerp(0.85, 1.45, rng());
+      props.push({
+        mesh: i % 2 === 0 ? this.meshes.urchinMagenta : this.meshes.urchinEmber,
+        model: mat4TRS([px, py, pz], rng() * Math.PI * 2, [sc, sc, sc]),
+        animMode: 4,
+        animFreq: 3.4,
+        animAmp: 0.12,
+        animPhase: rng() * Math.PI * 2,
+        cull: true,
+      });
+      this.seaUrchinPos.push([px, py, pz]);
+    }
 
     return props;
   }
@@ -715,24 +816,42 @@ export class UnderwaterWorld {
     const creatures = [];
     const rng = this.rng;
 
+    const FAST_FISH_SPECIES = new Set(['baitball', 'reefFish', 'lanternfish']);
+    const LARGE_SPECIES = new Set(['mantaRay', 'shark', 'dolphin']);
+    const MED_SPECIES = new Set(['seaTurtle', 'eel', 'anglerfish', 'squid']);
+
     const addOrbitCreature = (cfg) => {
+      const isWhale = cfg.species === 'whale';
+      const isFastFish = FAST_FISH_SPECIES.has(cfg.species);
+      // Relaxing dive pacing: slow all animals gracefully while keeping fast fish lively
+      const speedScale = isWhale ? 0.36 : isFastFish ? 0.50 : 0.42;
+      const animScale = isWhale ? 0.52 : isFastFish ? 0.68 : 0.56;
+      const floorClearance = isWhale ? 11.5 : LARGE_SPECIES.has(cfg.species) ? 4.2 : 2.2;
+      const camKeepout = isWhale ? 24.0 : LARGE_SPECIES.has(cfg.species) ? 13.0 : MED_SPECIES.has(cfg.species) ? 9.2 : 7.4;
+
       creatures.push({
         species: cfg.species,
         mesh: cfg.mesh,
         anchor: cfg.anchor,
         orbitRx: cfg.orbitRx,
         orbitRz: cfg.orbitRz,
-        orbitSpeed: cfg.orbitSpeed,
+        orbitSpeed: cfg.orbitSpeed * speedScale,
         phase: cfg.phase ?? rng() * Math.PI * 2,
-        bobAmp: cfg.bobAmp ?? 0.8,
-        bobFreq: cfg.bobFreq ?? 0.8,
+        bobAmp: (cfg.bobAmp ?? 0.8) * 0.85,
+        bobFreq: (cfg.bobFreq ?? 0.8) * 0.55,
         scale: cfg.scale ?? [1, 1, 1],
         animMode: cfg.animMode ?? 1,
-        animFreq: cfg.animFreq ?? 4.5,
+        animFreq: (cfg.animFreq ?? 4.5) * animScale,
         animAmp: cfg.animAmp ?? 0.25,
         animPhase: rng() * Math.PI * 2,
-        bankGain: cfg.bankGain ?? 0.28,
+        bankGain: cfg.bankGain ?? 0.24,
         upright: cfg.upright ?? false,
+        floorClearance,
+        camKeepout,
+        isWhale,
+        isFastFish,
+        chroma: 0,
+        velDir: [0, 0, 1],
         pos: [...cfg.anchor],
         model: mat4Identity(),
         cull: cfg.cull ?? false,
@@ -1071,23 +1190,28 @@ export class UnderwaterWorld {
       });
     }
 
-    // 3 Majestic Humpback Whales
-    for (let i = 0; i < 3; i++) {
-      const base = this.spline.eval(lerp(0.56, 0.71, i / 2));
-      const sc = lerp(1.5, 1.95, i / 2);
+    // 3 Majestic Humpback Whales cruising high in unobstructed open-water pelagic lanes
+    // (positioned over deep seafloor well clear of terrain ridges, shipwreck shoal, and camera path!)
+    const whalePlans = [
+      { anchor: [-44, -14.5, 20],  rx: 22, rz: 20, speed: 0.082, sc: 1.48, phase: 0.4 },
+      { anchor: [-158, -16.5, 22], rx: 18, rz: 22, speed: -0.075, sc: 1.68, phase: 2.3 },
+      { anchor: [-46, -19.5, -28], rx: 20, rz: 18, speed: 0.078, sc: 1.58, phase: 4.5 },
+    ];
+    for (const wp of whalePlans) {
       addOrbitCreature({
         species: 'whale',
         mesh: this.meshes.whale,
-        anchor: [base[0] + (i % 2 === 0 ? -16 : 18), base[1] + (i === 1 ? 5 : -6), base[2] + (i === 0 ? -10 : 12)],
-        orbitRx: 30,
-        orbitRz: 26,
-        orbitSpeed: 0.08 * (i % 2 === 0 ? 1 : -1),
-        bobAmp: 2.4,
+        anchor: wp.anchor,
+        orbitRx: wp.rx,
+        orbitRz: wp.rz,
+        orbitSpeed: wp.speed,
+        phase: wp.phase,
+        bobAmp: 1.8,
         bobFreq: 0.22,
-        scale: [sc, sc, sc],
+        scale: [wp.sc, wp.sc, wp.sc],
         animMode: 3,
         animFreq: 1.15,
-        animAmp: 0.95,
+        animAmp: 0.90,
       });
     }
 
@@ -1235,12 +1359,102 @@ export class UnderwaterWorld {
       });
     }
 
+    // ---- VOLCANIC TUNNEL CREATURES: Choppy Volcanic Lobsters & Magma Crabs ----
+    const tunnelFrameAt = (f) => {
+      const u = (TUNNEL_SITE.uStart + f * TUNNEL_SITE.uSpan) % 1;
+      const center = this.spline.eval(u);
+      const fwd = this.spline.tangent(u);
+      let right = v3Cross(fwd, [0, 1, 0]);
+      right = Math.hypot(right[0], right[1], right[2]) < 1e-4 ? [1, 0, 0] : v3Norm(right);
+      const up = v3Norm(v3Cross(right, fwd));
+      return { center, fwd, right, up };
+    };
+
+    // 10 Articulated Volcanic Lobsters patrolling the magma-lit tunnel floor & ledges
+    for (let i = 0; i < 10; i++) {
+      const f = lerp(0.08, 0.92, (i + 0.3) / 10);
+      const fr = tunnelFrameAt(f);
+      const side = i % 2 === 0 ? -1 : 1;
+      const lat = side * lerp(2.2, 6.2, rng());
+      const floorOff = -6.0 + Math.abs(lat) * 0.25;
+      const anchor = [
+        fr.center[0] + fr.right[0] * lat + fr.up[0] * floorOff,
+        fr.center[1] + fr.right[1] * lat + fr.up[1] * floorOff,
+        fr.center[2] + fr.right[2] * lat + fr.up[2] * floorOff,
+      ];
+      const sc = lerp(0.95, 1.40, rng());
+      creatures.push({
+        species: 'lobster',
+        mesh: this.meshes.lobster,
+        anchor,
+        tunnelCrawl: true,
+        crawlAxis: fr.fwd,
+        crawlSide: fr.right,
+        crawlUp: fr.up,
+        crawlAmp: lerp(1.6, 3.0, rng()),
+        orbitSpeed: lerp(0.55, 0.85, rng()) * (i % 2 === 0 ? 1 : -1),
+        phase: rng() * Math.PI * 2,
+        scale: [sc, sc, sc],
+        animMode: 1,
+        animFreq: 6.2,
+        animAmp: 0.20,
+        animPhase: rng() * Math.PI * 2,
+        chroma: 0,
+        velDir: [0, 0, 1],
+        pos: [...anchor],
+        model: mat4Identity(),
+        cull: false,
+      });
+    }
+
+    // 12 Armored Magma Crabs scuttling sideways across the volcanic tunnel shelves
+    for (let i = 0; i < 12; i++) {
+      const f = lerp(0.06, 0.94, (i + 0.5) / 12);
+      const fr = tunnelFrameAt(f);
+      const side = i % 2 === 0 ? 1 : -1;
+      const lat = side * lerp(2.6, 6.8, rng());
+      const floorOff = -5.9 + Math.abs(lat) * 0.28;
+      const anchor = [
+        fr.center[0] + fr.right[0] * lat + fr.up[0] * floorOff,
+        fr.center[1] + fr.right[1] * lat + fr.up[1] * floorOff,
+        fr.center[2] + fr.right[2] * lat + fr.up[2] * floorOff,
+      ];
+      const sc = lerp(0.85, 1.32, rng());
+      creatures.push({
+        species: 'crab',
+        mesh: this.meshes.crab,
+        anchor,
+        tunnelCrawl: true,
+        crabSideways: true,
+        crawlAxis: fr.right,
+        crawlSide: fr.fwd,
+        crawlUp: fr.up,
+        crawlAmp: lerp(1.1, 2.1, rng()),
+        orbitSpeed: lerp(0.70, 1.05, rng()) * (i % 2 === 0 ? 1 : -1),
+        phase: rng() * Math.PI * 2,
+        scale: [sc, sc, sc],
+        animMode: 1,
+        animFreq: 7.4,
+        animAmp: 0.16,
+        animPhase: rng() * Math.PI * 2,
+        chroma: 0,
+        velDir: [0, 0, 1],
+        pos: [...anchor],
+        model: mat4Identity(),
+        cull: false,
+      });
+    }
+
     return creatures;
   }
 
   jumpToBiome(biomeId) {
     if (biomeId === 'wreck') {
       this.jumpToShipwreck();
+      return;
+    }
+    if (biomeId === 'tunnel') {
+      this.jumpToTunnel();
       return;
     }
     const b = BIOMES.find((item) => item.id === biomeId);
@@ -1255,6 +1469,13 @@ export class UnderwaterWorld {
     // Center the camera squarely on the sunken steel freighter looming on the shoal ahead
     this.lookYawOffset = 0.52;
     this.lookPitchOffset = -0.10;
+  }
+
+  jumpToTunnel() {
+    // Enter right at the glowing volcanic tunnel mouth climbing from Deep Ocean back into Coral Reef
+    this.pathU = TUNNEL_SITE.uApproach;
+    this.lookYawOffset = 0.0;
+    this.lookPitchOffset = -0.02;
   }
 
   setPathU(u) {
@@ -1297,30 +1518,109 @@ export class UnderwaterWorld {
       }
     }
 
+    // Spatial proximity to Volcanic Tunnel glowing gooey anemones & crunchy sea urchins
+    if (this.volcanicAnemonePos) {
+      const rA = SPECIES_META.volcanicAnemone.radius;
+      for (let i = 0; i < this.volcanicAnemonePos.length; i++) {
+        const d = v3Dist(this.camPos, this.volcanicAnemonePos[i]);
+        if (d < rA * 1.35) {
+          proximityAccum.volcanicAnemone += Math.exp(-Math.pow(d / (rA * 0.58), 2)) * 0.55;
+        }
+      }
+    }
+    if (this.seaUrchinPos) {
+      const rU = SPECIES_META.seaUrchin.radius;
+      for (let i = 0; i < this.seaUrchinPos.length; i++) {
+        const d = v3Dist(this.camPos, this.seaUrchinPos[i]);
+        if (d < rU * 1.35) {
+          proximityAccum.seaUrchin += Math.exp(-Math.pow(d / (rU * 0.58), 2)) * 0.58;
+        }
+      }
+    }
+
     for (let i = 0; i < this.creatures.length; i++) {
       const c = this.creatures[i];
-      const ang = time * c.orbitSpeed + c.phase;
-      const x = c.anchor[0] + Math.cos(ang) * c.orbitRx;
-      const z = c.anchor[2] + Math.sin(ang) * c.orbitRz;
-      let y = c.anchor[1] + Math.sin(time * c.bobFreq + c.phase) * c.bobAmp;
 
-      const floorY = terrainHeightAt(x, z) + 1.4;
-      if (y < floorY) y = floorY;
-
-      c.pos[0] = x;
-      c.pos[1] = y;
-      c.pos[2] = z;
-
-      if (c.upright) {
-        const tilt = Math.sin(time * 0.8 + c.phase) * 0.14;
-        mat4FromBasis(c.pos, [Math.sin(ang), tilt, Math.cos(ang)], c.scale, 0, c.model);
+      if (c.tunnelCrawl) {
+        // Volcanic lobsters & crabs scuttling along the lava-tube ledges
+        const osc = Math.sin(time * c.orbitSpeed + c.phase);
+        const velSign = Math.cos(time * c.orbitSpeed + c.phase) * c.orbitSpeed >= 0 ? 1 : -1;
+        const off = osc * c.crawlAmp;
+        const hop = Math.abs(Math.sin(time * Math.abs(c.orbitSpeed) * 3.0 + c.phase)) * 0.14;
+        c.pos[0] = c.anchor[0] + c.crawlAxis[0] * off + c.crawlUp[0] * hop;
+        c.pos[1] = c.anchor[1] + c.crawlAxis[1] * off + c.crawlUp[1] * hop;
+        c.pos[2] = c.anchor[2] + c.crawlAxis[2] * off + c.crawlUp[2] * hop;
+        // Crabs face inward/perpendicular while scuttling sideways; lobsters face their crawl heading
+        const face = c.crabSideways
+          ? v3Norm([c.crawlSide[0], c.crawlSide[1] * 0.35, c.crawlSide[2]])
+          : v3Norm([c.crawlAxis[0] * velSign, c.crawlAxis[1] * velSign * 0.4, c.crawlAxis[2] * velSign]);
+        mat4FromBasis(c.pos, face, c.scale, 0, c.model);
+        c.chroma = 0;
       } else {
-        const vx = -Math.sin(ang) * c.orbitRx * c.orbitSpeed;
-        const vz = Math.cos(ang) * c.orbitRz * c.orbitSpeed;
-        const vy = Math.cos(time * c.bobFreq + c.phase) * c.bobAmp * c.bobFreq;
-        const fwd = v3Norm([vx, vy * 0.55, vz]);
-        const bank = (c.orbitSpeed >= 0 ? 1 : -1) * c.bankGain;
-        mat4FromBasis(c.pos, fwd, c.scale, bank, c.model);
+        const ang = time * c.orbitSpeed + c.phase;
+        let x = c.anchor[0] + Math.cos(ang) * c.orbitRx;
+        let z = c.anchor[2] + Math.sin(ang) * c.orbitRz;
+        let y = c.anchor[1] + Math.sin(time * c.bobFreq + c.phase) * c.bobAmp;
+
+        // Keep a comfortable personal-space bubble around the camera so animals never clip the lens!
+        const dxCam = x - this.camPos[0];
+        const dyCam = y - this.camPos[1];
+        const dzCam = z - this.camPos[2];
+        const camDist = Math.hypot(dxCam, dyCam, dzCam);
+        const keepout = c.camKeepout || 7.4;
+        if (camDist < keepout) {
+          const safeDist = Math.max(0.001, camDist);
+          const push = keepout - camDist;
+          // Gently push laterally & slightly upward away from the camera
+          const horiz = Math.hypot(dxCam, dzCam);
+          if (horiz > 0.1) {
+            x += (dxCam / horiz) * push * 0.92;
+            z += (dzCam / horiz) * push * 0.92;
+            y += (dyCam / safeDist) * push * 0.35;
+          } else {
+            x += push;
+          }
+        }
+
+        // Multi-point terrain clearance for huge whales so nose/tail/fins never clip terrain slopes
+        let floorY = terrainHeightAt(x, z);
+        if (c.isWhale) {
+          floorY = Math.max(
+            floorY,
+            terrainHeightAt(x + 11, z),
+            terrainHeightAt(x - 11, z),
+            terrainHeightAt(x, z + 11),
+            terrainHeightAt(x, z - 11)
+          );
+        }
+        const minY = floorY + (c.floorClearance || 2.2);
+        if (y < minY) y = minY;
+        // Keep whales below the water surface ceiling too
+        if (c.isWhale && y > -8.5) y = -8.5;
+
+        c.pos[0] = x;
+        c.pos[1] = y;
+        c.pos[2] = z;
+
+        if (c.upright) {
+          const tilt = Math.sin(time * 0.55 + c.phase) * 0.12;
+          mat4FromBasis(c.pos, [Math.sin(ang), tilt, Math.cos(ang)], c.scale, 0, c.model);
+          c.chroma = 0;
+        } else {
+          const vx = -Math.sin(ang) * c.orbitRx * c.orbitSpeed;
+          const vz = Math.cos(ang) * c.orbitRz * c.orbitSpeed;
+          const vy = Math.cos(time * c.bobFreq + c.phase) * c.bobAmp * c.bobFreq;
+          const speed = Math.hypot(vx, vy, vz);
+          const fwd = v3Norm([vx, vy * 0.55, vz]);
+          c.velDir[0] = fwd[0];
+          c.velDir[1] = fwd[1];
+          c.velDir[2] = fwd[2];
+          const bank = (c.orbitSpeed >= 0 ? 1 : -1) * c.bankGain;
+          mat4FromBasis(c.pos, fwd, c.scale, bank, c.model);
+
+          // Apply slight chromatic aberration ONLY to the fastest moving fish (silver tuna, darting reef/lantern fish)
+          c.chroma = c.isFastFish ? clamp((speed - 1.45) / 2.4, 0.0, 1.0) : 0;
+        }
       }
 
       const dist = v3Dist(this.camPos, c.pos);
@@ -1337,6 +1637,11 @@ export class UnderwaterWorld {
       nearbySpecies[key] = clamp(1 - Math.exp(-raw * 0.72), 0, 1);
     }
 
+    // Smooth Volcanic Tunnel zone presence (wraps around u = 0.925..1.000..0.025)
+    let tunnelDu = Math.abs(this.pathU - TUNNEL_SITE.uMid);
+    if (tunnelDu > 0.5) tunnelDu = 1 - tunnelDu;
+    const tunnelProx = 1 - smoothstep(0.036, 0.068, tunnelDu);
+
     const biomeWeights = getBiomeWeightsU(this.pathU);
     let dom = BIOMES[0];
     let bestW = -1;
@@ -1348,11 +1653,39 @@ export class UnderwaterWorld {
     }
 
     this.env = blendEnvironment(biomeWeights);
+    // Warm molten volcanic ember glow inside the lava-tube tunnel!
+    if (tunnelProx > 0.01) {
+      const tMix = tunnelProx * 0.78;
+      this.env.fogColor = [
+        lerp(this.env.fogColor[0], 0.22, tMix),
+        lerp(this.env.fogColor[1], 0.065, tMix),
+        lerp(this.env.fogColor[2], 0.055, tMix),
+      ];
+      this.env.ambientColor = [
+        lerp(this.env.ambientColor[0], 0.44, tMix),
+        lerp(this.env.ambientColor[1], 0.16, tMix),
+        lerp(this.env.ambientColor[2], 0.12, tMix),
+      ];
+      this.env.sunColor = [
+        lerp(this.env.sunColor[0], 1.0, tMix * 0.7),
+        lerp(this.env.sunColor[1], 0.42, tMix * 0.7),
+        lerp(this.env.sunColor[2], 0.18, tMix * 0.7),
+      ];
+      this.env.biolumColor = [
+        lerp(this.env.biolumColor[0], 1.0, tMix),
+        lerp(this.env.biolumColor[1], 0.44, tMix),
+        lerp(this.env.biolumColor[2], 0.16, tMix),
+      ];
+      this.env.biolumMix = lerp(this.env.biolumMix, 0.92, tMix);
+      this.env.fogDensity = lerp(this.env.fogDensity, 0.019, tMix);
+    }
+
     this.telemetry = {
       pathU: this.pathU,
       depthMeters: Math.max(4, Math.round(-this.camPos[1] * 2.4)),
       biomeWeights,
       dominantBiome: dom,
+      tunnelProx,
       nearbySpecies,
     };
 
@@ -1361,6 +1694,10 @@ export class UnderwaterWorld {
     this.drawables.push(this.staticProps[0]);
     for (let i = 1; i < this.staticProps.length; i++) {
       const p = this.staticProps[i];
+      if (p.alwaysDraw) {
+        this.drawables.push(p);
+        continue;
+      }
       const dx = p.model[12] - this.camPos[0];
       const dz = p.model[14] - this.camPos[2];
       if (dx * dx + dz * dz < maxDrawDist * maxDrawDist) {
